@@ -119,27 +119,33 @@ func _build_main_view() -> Control:
 	box.offset_top = -290
 	box.offset_bottom = 250
 
-	box.add_child(UI.label("ESSAIM", 92, UI.GOLD))
+	box.add_child(UI.label("ASHEN HORDE", 84, UI.GOLD))
 	box.add_child(UI.label("Survis à la nuit sans fin", 22, UI.BONE_DIM))
 	var spacer := Control.new()
 	spacer.custom_minimum_size = Vector2(0, 14)
 	box.add_child(spacer)
+	# Boutons à largeur fixe : ils ne s'étirent pas sous le titre (le héros reste visible).
+	var menu := VBoxContainer.new()
+	menu.add_theme_constant_override("separation", 10)
+	menu.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	menu.custom_minimum_size = Vector2(330, 0)
+	box.add_child(menu)
 
 	var play := UI.button("Commencer")
 	play.pressed.connect(func(): _show(_class_view))
-	box.add_child(play)
+	menu.add_child(play)
 	var challenges := UI.button("Défis")
 	challenges.pressed.connect(func(): _show(_challenge_view))
-	box.add_child(challenges)
+	menu.add_child(challenges)
 	var codex := UI.button("Bénédictions")
 	codex.pressed.connect(func(): _show(_codex_view))
-	box.add_child(codex)
+	menu.add_child(codex)
 	var graphics := UI.button("Graphismes : %s" % GameData.GRAPHICS_LEVELS[GameData.graphics_quality()])
 	graphics.pressed.connect(_cycle_graphics)
-	box.add_child(graphics)
+	menu.add_child(graphics)
 	var sound_row := HBoxContainer.new()
 	sound_row.add_theme_constant_override("separation", 8)
-	box.add_child(sound_row)
+	menu.add_child(sound_row)
 	for pair in [["Musique", "music_volume"], ["Effets", "sfx_volume"]]:
 		var vol := UI.button("", Vector2(146, 52))
 		vol.add_theme_font_size_override("font_size", 17)
@@ -149,7 +155,7 @@ func _build_main_view() -> Control:
 		sound_row.add_child(vol)
 	var quit := UI.button("Quitter")
 	quit.pressed.connect(func(): get_tree().quit())
-	box.add_child(quit)
+	menu.add_child(quit)
 
 	var d := GameData.data
 	var stats := UI.label("Parties : %d     Meilleur temps : %s     Niveau max : %d     Zone max : %d     Abattus : %d" % [

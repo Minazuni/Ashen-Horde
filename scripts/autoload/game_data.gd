@@ -1,6 +1,6 @@
 extends Node
 ## Progression sauvegardée entre les parties : classes, défis, records.
-## Fichier : user://save.json (%APPDATA%\Godot\app_userdata\Essaim\save.json).
+## Fichier : user://save.json (%APPDATA%\Godot\app_userdata\Ashen Horde\save.json).
 
 const SAVE_PATH := "user://save.json"
 const Equipment := preload("res://scripts/equipment.gd")
@@ -109,6 +109,7 @@ func _ready() -> void:
 
 
 func load_data() -> void:
+	_migrate_old_save()
 	if not FileAccess.file_exists(SAVE_PATH):
 		return
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
@@ -255,3 +256,14 @@ func set_skill_choice(class_id: String, slot: int, variant: int) -> void:
 		data.skill_choice = {}
 	data.skill_choice[class_id] = c
 	save_data()
+
+
+## Le jeu s'appelait « Essaim » : sa sauvegarde était dans app_userdata/Essaim.
+## Au premier lancement sous le nouveau nom, on la recopie (l'ancienne reste en place).
+func _migrate_old_save() -> void:
+	if FileAccess.file_exists(SAVE_PATH):
+		return
+	var user_dir := ProjectSettings.globalize_path("user://")
+	var old := user_dir.trim_suffix("/").get_base_dir().path_join("Essaim").path_join("save.json")
+	if FileAccess.file_exists(old):
+		DirAccess.copy_absolute(old, ProjectSettings.globalize_path(SAVE_PATH))

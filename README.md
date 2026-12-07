@@ -1,4 +1,4 @@
-# Essaim (titre de travail)
+# Ashen Horde
 
 Survivor roguelite original en 3D, fait avec **Godot 4.7**.
 Tu survis à des vagues d'ennemis de plus en plus nombreuses ; ton arme tire toute seule.
@@ -8,7 +8,7 @@ Au lancement, un écran titre permet de choisir sa classe. 6 classes sur 7 sont 
 chacune se débloque en accomplissant un défi (survivre 3 min, atteindre le niveau 10,
 abattre 500 ennemis au total, survivre 8 min, combo de 60, atteindre la zone 3).
 D'autres défis débloquent des équipements (voir « Équipement »). La progression est
-sauvegardée dans `%APPDATA%\Godot\app_userdata\Essaim\save.json`.
+sauvegardée dans `%APPDATA%\Godot\app_userdata\Ashen Horde\save.json`.
 
 L'écran des classes se lit en trois parties : la liste à gauche, le personnage en 3D au
 centre, et à droite la fiche de la classe survolée ou sélectionnée : description,
@@ -38,7 +38,7 @@ winget installe Godot ici :
 ## Lancer le jeu
 
 Le plus simple : **double-clique sur `Lancer le jeu.cmd`** dans le dossier du projet,
-ou sur le raccourci **Essaim** du Bureau (il pointe vers ce fichier). Le lanceur retrouve
+ou sur le raccourci **Ashen Horde** du Bureau (il pointe vers ce fichier). Le lanceur retrouve
 Godot tout seul, même après une mise à jour.
 
 Depuis PowerShell, dans le dossier du projet :
@@ -309,7 +309,7 @@ zone 2, enregistre des captures puis quitte :
 ```
 
 Il affiche une ligne `SMOKE moved=… jump_y=… enemies=… kills=…`. La capture est enregistrée dans
-`%APPDATA%\Godot\app_userdata\Essaim\smoke_test.png`.
+`%APPDATA%\Godot\app_userdata\Ashen Horde\smoke_test.png`.
 
 ### Test des armes
 

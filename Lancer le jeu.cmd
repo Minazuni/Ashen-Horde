@@ -1,5 +1,5 @@
 @echo off
-rem Lance le jeu Essaim avec Godot 4 (installe via winget).
+rem Lance le jeu Ashen Horde avec Godot 4 (installe via winget).
 setlocal
 set "GODOT_DIR=%LOCALAPPDATA%\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe"
 set "GODOT="
