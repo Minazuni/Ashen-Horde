@@ -501,6 +501,18 @@ Pour régénérer après avoir modifié les partitions ou les sons :
 
 (`$godot` : chemin de `Godot_v4*_console.exe`.)
 
+**Échantillons de rechange** : `tools/gen_sfx_samples.gd` crée trois autres versions de chacun
+des 20 effets (A · Lourd, B · Rétro, C · Arcane) dans `samples/` (ignoré par Godot et git),
+avec une page d'écoute `samples/ecoute.html` qui les compare au son actuel. Pour installer
+un choix dans le jeu : `-- --install=B` (pack entier) ou `-- --install=hit:A,gem:C`, puis
+`--import`. Le volume de chaque échantillon est calé sur celui du son qu'il remplace.
+`-- --variants` crée d'autres versions de l'arbalète et de la blessure (`samples/variantes.html`),
+installables avec `-- --variants --install=bolt:3,hurt:5`.
+
+```powershell
+& $godot --headless --path . --script res://tools/gen_sfx_samples.gd
+```
+
 ## Modèles 3D et crédits
 
 Les modèles viennent des packs gratuits **KayKit** de Kay Lousberg
