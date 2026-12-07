@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ogg binary
+*.wav binary
+*.glb binary
+
+# Le lanceur Windows garde ses fins de ligne CRLF
+*.cmd text eol=crlf

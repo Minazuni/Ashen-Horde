@@ -1,0 +1,69 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/projectile.gd" id="1_proj"]
+
+[sub_resource type="Gradient" id="Grad_soft"]
+offsets = PackedFloat32Array(0, 1)
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="Tex_soft"]
+gradient = SubResource("Grad_soft")
+width = 64
+height = 64
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_proj"]
+radius = 0.3
+
+[sub_resource type="StandardMaterial3D" id="Mat_core"]
+albedo_color = Color(1, 0.8, 0.45, 1)
+emission_enabled = true
+emission = Color(1, 0.55, 0.15, 1)
+emission_energy_multiplier = 8.0
+
+[sub_resource type="SphereMesh" id="Mesh_core"]
+material = SubResource("Mat_core")
+radius = 0.13
+height = 0.26
+
+[sub_resource type="StandardMaterial3D" id="Mat_trail"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_texture = SubResource("Tex_soft")
+billboard_mode = 3
+
+[sub_resource type="QuadMesh" id="Mesh_trail"]
+material = SubResource("Mat_trail")
+size = Vector2(0.28, 0.28)
+
+[sub_resource type="Gradient" id="Grad_trail"]
+offsets = PackedFloat32Array(0, 1)
+colors = PackedColorArray(1, 0.6, 0.2, 0.9, 0.6, 0.1, 0.02, 0)
+
+[node name="Projectile" type="Area3D"]
+collision_layer = 8
+collision_mask = 4
+script = ExtResource("1_proj")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("SphereShape3D_proj")
+
+[node name="Core" type="MeshInstance3D" parent="."]
+mesh = SubResource("Mesh_core")
+
+[node name="Trail" type="CPUParticles3D" parent="."]
+amount = 5
+lifetime = 0.3
+local_coords = false
+mesh = SubResource("Mesh_trail")
+spread = 180.0
+gravity = Vector3(0, 0.5, 0)
+initial_velocity_min = 0.1
+initial_velocity_max = 0.3
+scale_amount_min = 0.5
+scale_amount_max = 1.0
+color_ramp = SubResource("Grad_trail")

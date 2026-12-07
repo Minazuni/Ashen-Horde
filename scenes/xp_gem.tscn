@@ -1,0 +1,37 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/xp_gem.gd" id="1_gem"]
+
+[sub_resource type="StandardMaterial3D" id="Mat_soul"]
+albedo_color = Color(0.75, 0.88, 1, 1)
+emission_enabled = true
+emission = Color(0.55, 0.78, 1, 1)
+emission_energy_multiplier = 5.0
+
+[sub_resource type="SphereMesh" id="Mesh_soul"]
+material = SubResource("Mat_soul")
+radius = 0.11
+height = 0.22
+
+[sub_resource type="StandardMaterial3D" id="Mat_halo"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+albedo_color = Color(0.35, 0.55, 1, 0.35)
+
+[sub_resource type="SphereMesh" id="Mesh_halo"]
+material = SubResource("Mat_halo")
+radius = 0.26
+height = 0.52
+
+[node name="XPGem" type="Node3D"]
+script = ExtResource("1_gem")
+
+[node name="Mesh" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 0)
+
+[node name="Core" type="MeshInstance3D" parent="Mesh"]
+mesh = SubResource("Mesh_soul")
+
+[node name="Halo" type="MeshInstance3D" parent="Mesh"]
+mesh = SubResource("Mesh_halo")

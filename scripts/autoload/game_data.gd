@@ -1,0 +1,257 @@
+extends Node
+## Progression sauvegardée entre les parties : classes, défis, records.
+## Fichier : user://save.json (%APPDATA%\Godot\app_userdata\Essaim\save.json).
+
+const SAVE_PATH := "user://save.json"
+const Equipment := preload("res://scripts/equipment.gd")
+
+## Classes jouables. `challenge` : id du défi qui la débloque ("" = dès le départ).
+const CLASSES := [
+	{
+		"id": "knight", "name": "Chevalier des cendres",
+		"desc": "Équilibré. Pas de magie : son épée fauche tout ce qui l'approche.",
+		"max_health": 100.0, "move_speed": 9.5, "regen": 0.0, "pickup_radius": 3.0,
+		"weapon": "sword", "fire_interval": 0.55, "damage": 1.5, "projectile_count": 1, "pierce": 0, "attack_range": 3.4,
+		"armor": Color(0.42, 0.42, 0.45), "cape": Color(0.32, 0.05, 0.04), "ember": Color(1.0, 0.5, 0.15),
+		"model": "Knight", "hide": ["1H_Sword_Offhand", "Rectangle_Shield", "Round_Shield", "Spike_Shield", "2H_Sword"],
+		"model_tint": Color(0.72, 0.72, 0.76), "metal": 0.35,
+		"challenge": "",
+	},
+	{
+		"id": "ranger", "name": "Rôdeuse des tombes",
+		"desc": "Rapide et fragile. Son arbalète tire des carreaux très vite.",
+		"max_health": 70.0, "move_speed": 11.5, "regen": 0.0, "pickup_radius": 4.0,
+		"weapon": "crossbow", "fire_interval": 0.34, "damage": 0.8, "projectile_count": 1, "pierce": 0, "attack_range": 20.0,
+		"armor": Color(0.3, 0.27, 0.22), "cape": Color(0.12, 0.22, 0.12), "ember": Color(0.6, 1.0, 0.35),
+		"model": "Rogue_Hooded", "hide": ["Knife_Offhand", "1H_Crossbow", "Knife", "Throwable"],
+		"model_tint": Color(0.62, 0.7, 0.58), "metal": 0.1,
+		"challenge": "survive_3",
+	},
+	{
+		"id": "pyro", "name": "Pyromancienne",
+		"desc": "Magicienne : lance trois braises à la fois, mais de près.",
+		"max_health": 85.0, "move_speed": 9.5, "regen": 0.0, "pickup_radius": 3.0,
+		"weapon": "orb", "fire_interval": 0.75, "damage": 1.0, "projectile_count": 3, "pierce": 0, "attack_range": 13.0,
+		"armor": Color(0.3, 0.18, 0.14), "cape": Color(0.55, 0.22, 0.03), "ember": Color(1.0, 0.75, 0.2),
+		"model": "Mage", "hide": ["Spellbook", "Spellbook_open", "1H_Wand"],
+		"model_tint": Color(0.9, 0.55, 0.45), "metal": 0.05,
+		"challenge": "level_10",
+	},
+	{
+		"id": "warden", "name": "Gardien de fer",
+		"desc": "Lent mais robuste. Se soigne seul, ses haches lancées transpercent.",
+		"max_health": 170.0, "move_speed": 8.0, "regen": 1.0, "pickup_radius": 3.0,
+		"weapon": "axe", "fire_interval": 0.85, "damage": 2.0, "projectile_count": 1, "pierce": 1, "attack_range": 16.0,
+		"armor": Color(0.55, 0.52, 0.48), "cape": Color(0.15, 0.15, 0.2), "ember": Color(1.0, 0.85, 0.55),
+		"model": "Barbarian", "hide": ["1H_Axe_Offhand", "1H_Axe", "Mug"],
+		"model_tint": Color(0.7, 0.68, 0.66), "metal": 0.4,
+		"challenge": "kills_500",
+	},
+	{
+		"id": "wraith", "name": "Spectre",
+		"desc": "Insaisissable. Attire les âmes de loin, ses couteaux traversent tout.",
+		"max_health": 65.0, "move_speed": 11.0, "regen": 0.0, "pickup_radius": 7.0,
+		"weapon": "knives", "fire_interval": 0.5, "damage": 1.5, "projectile_count": 1, "pierce": 2, "attack_range": 22.0,
+		"armor": Color(0.16, 0.17, 0.2), "cape": Color(0.2, 0.25, 0.35), "ember": Color(0.5, 0.75, 1.0),
+		"model": "Rogue", "hide": ["1H_Crossbow", "2H_Crossbow", "Throwable"],
+		"model_tint": Color(0.55, 0.62, 0.8), "metal": 0.0, "rim": Color(0.45, 0.7, 1.0, 0.9),
+		"challenge": "survive_8",
+	},
+	{
+		"id": "revenant", "name": "Revenant",
+		"desc": "Colosse en armure noire. Son espadon balaie un arc immense, lentement mais lourdement.",
+		"max_health": 140.0, "move_speed": 9.0, "regen": 0.3, "pickup_radius": 3.0,
+		"weapon": "greatsword", "fire_interval": 0.95, "damage": 3.0, "projectile_count": 1, "pierce": 0, "attack_range": 4.2,
+		"armor": Color(0.2, 0.18, 0.2), "cape": Color(0.35, 0.02, 0.05), "ember": Color(1.0, 0.2, 0.25),
+		"model": "Knight", "hide": ["1H_Sword", "1H_Sword_Offhand", "Rectangle_Shield", "Round_Shield", "Spike_Shield"],
+		"model_tint": Color(0.5, 0.45, 0.47), "metal": 0.55, "rim": Color(1.0, 0.15, 0.2, 0.25),
+		"challenge": "combo_60",
+	},
+	{
+		"id": "necro", "name": "Nécromancienne",
+		"desc": "Libère des âmes lentes qui traquent les ennemis. Fragile, mais rien ne lui échappe.",
+		"max_health": 75.0, "move_speed": 9.5, "regen": 0.0, "pickup_radius": 4.5,
+		"weapon": "soul", "fire_interval": 0.8, "damage": 1.4, "projectile_count": 2, "pierce": 1, "attack_range": 18.0,
+		"armor": Color(0.15, 0.2, 0.17), "cape": Color(0.1, 0.3, 0.2), "ember": Color(0.5, 1.0, 0.7),
+		"model": "Mage", "hide": ["Spellbook", "Spellbook_open", "1H_Wand"],
+		"model_tint": Color(0.45, 0.58, 0.52), "metal": 0.05, "rim": Color(0.45, 1.0, 0.7, 0.8),
+		"challenge": "zone_3",
+	},
+]
+
+## `kind` : time (secondes en une partie), level (niveau en une partie),
+## total_kills (ennemis abattus sur toutes les parties), zone (zone atteinte),
+## combo (meilleur combo), bosses (gardiens vaincus au total), runs (parties jouées).
+## Récompense : `unlocks` (une classe) ou `item` (un équipement, voir equipment.gd).
+const CHALLENGES := [
+	{"id": "survive_3", "name": "Tenir la nuit", "desc": "Survivre 3 minutes en une partie", "kind": "time", "target": 180, "unlocks": "ranger"},
+	{"id": "level_10", "name": "Ascension", "desc": "Atteindre le niveau 10 en une partie", "kind": "level", "target": 10, "unlocks": "pyro"},
+	{"id": "kills_500", "name": "Fossoyeur", "desc": "Abattre 500 ennemis au total", "kind": "total_kills", "target": 500, "unlocks": "warden"},
+	{"id": "survive_8", "name": "Jusqu'à l'aube", "desc": "Survivre 8 minutes en une partie", "kind": "time", "target": 480, "unlocks": "wraith"},
+	{"id": "combo_60", "name": "Carnage", "desc": "Enchaîner un combo de 60", "kind": "combo", "target": 60, "unlocks": "revenant"},
+	{"id": "zone_3", "name": "Plus bas encore", "desc": "Atteindre la troisième zone", "kind": "zone", "target": 3, "unlocks": "necro"},
+	{"id": "survive_5", "name": "Sursis", "desc": "Survivre 5 minutes en une partie", "kind": "time", "target": 300, "item": "hourglass"},
+	{"id": "kills_1500", "name": "Charnier", "desc": "Abattre 1500 ennemis au total", "kind": "total_kills", "target": 1500, "item": "bomb"},
+	{"id": "level_15", "name": "Illumination", "desc": "Atteindre le niveau 15 en une partie", "kind": "level", "target": 15, "item": "bell"},
+	{"id": "runs_10", "name": "Obstiné", "desc": "Jouer 10 parties", "kind": "runs", "target": 10, "item": "talisman"},
+	{"id": "bosses_3", "name": "Tueur de gardiens", "desc": "Vaincre 3 gardiens au total", "kind": "bosses", "target": 3, "item": "banner"},
+	{"id": "combo_120", "name": "Moisson rouge", "desc": "Enchaîner un combo de 120", "kind": "combo", "target": 120, "item": "chains"},
+]
+
+var data := {"completed": [], "total_kills": 0, "best_time": 0.0, "best_level": 1, "best_zone": 1,
+	"best_combo": 0, "total_bosses": 0, "runs": 0, "graphics": 3,
+	"equipment": "flask", "skill_choice": {}, "music_volume": 0.7, "sfx_volume": 0.8}
+var selected_class := "knight"
+
+
+func _ready() -> void:
+	load_data()
+
+
+func load_data() -> void:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	if parsed is Dictionary:
+		for key in parsed:
+			data[key] = parsed[key]
+
+
+func save_data() -> void:
+	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if file:
+		file.store_string(JSON.stringify(data, "\t"))
+
+
+const GRAPHICS_LEVELS := ["Basse", "Moyenne", "Haute", "Ultra"]
+
+
+func graphics_quality() -> int:
+	return clampi(int(data.get("graphics", 3)), 0, 3)
+
+
+func set_graphics_quality(level: int) -> void:
+	data.graphics = clampi(level, 0, 3)
+	save_data()
+
+
+func get_class_data(id: String) -> Dictionary:
+	for c in CLASSES:
+		if c.id == id:
+			return c
+	return CLASSES[0]
+
+
+func get_challenge(id: String) -> Dictionary:
+	for ch in CHALLENGES:
+		if ch.id == id:
+			return ch
+	return {}
+
+
+func is_completed(challenge_id: String) -> bool:
+	return challenge_id in data.completed
+
+
+func is_unlocked(class_id: String) -> bool:
+	var c := get_class_data(class_id)
+	return c.challenge == "" or is_completed(c.challenge)
+
+
+## Avancement d'un défi, en tenant compte de la partie en cours si on la donne.
+## `run` : {"time", "level", "kills", "zone", "combo", "bosses"} de la partie en cours.
+func challenge_progress(ch: Dictionary, run := {}) -> float:
+	match ch.kind:
+		"time":
+			return maxf(data.best_time, run.get("time", 0.0))
+		"level":
+			return maxf(data.best_level, run.get("level", 1))
+		"total_kills":
+			return data.total_kills + run.get("kills", 0)
+		"zone":
+			return maxf(data.best_zone, run.get("zone", 1))
+		"combo":
+			return maxf(data.best_combo, run.get("combo", 0))
+		"bosses":
+			return data.total_bosses + run.get("bosses", 0)
+		"runs":
+			return data.runs
+	return 0.0
+
+
+## Valide les défis atteints. Renvoie ceux qui viennent d'être accomplis.
+func check_challenges(run := {}) -> Array:
+	var newly := []
+	for ch in CHALLENGES:
+		if not is_completed(ch.id) and challenge_progress(ch, run) >= ch.target:
+			data.completed.append(ch.id)
+			newly.append(ch)
+	if not newly.is_empty():
+		save_data()
+	return newly
+
+
+## Enregistre une partie terminée et renvoie les défis accomplis à cette occasion.
+func end_run(run: Dictionary) -> Array:
+	var newly := check_challenges(run)
+	data.runs += 1
+	data.total_kills += int(run.get("kills", 0))
+	data.best_time = maxf(data.best_time, run.get("time", 0.0))
+	data.best_level = maxi(int(data.best_level), int(run.get("level", 1)))
+	data.best_zone = maxi(int(data.best_zone), int(run.get("zone", 1)))
+	data.best_combo = maxi(int(data.best_combo), int(run.get("combo", 0)))
+	data.total_bosses = int(data.total_bosses) + int(run.get("bosses", 0))
+	# Défis comptés sur les parties terminées (nombre de parties).
+	newly.append_array(check_challenges())
+	save_data()
+	return newly
+
+
+func format_progress(ch: Dictionary, value: float) -> String:
+	if ch.kind == "time":
+		return "%s / %s" % [format_time(minf(value, ch.target)), format_time(ch.target)]
+	return "%d / %d" % [mini(int(value), ch.target), ch.target]
+
+
+static func format_time(seconds: float) -> String:
+	var s := int(seconds)
+	return "%02d:%02d" % [s / 60, s % 60]
+
+
+## Texte de la récompense d'un défi : « Classe : … » ou « Équipement : … ».
+func reward_text(ch: Dictionary) -> String:
+	if ch.has("item"):
+		return "Équipement : %s" % Equipment.get_item(ch.item).name
+	return "Classe : %s" % get_class_data(ch.unlocks).name
+
+
+func is_item_unlocked(item_id: String) -> bool:
+	var item := Equipment.get_item(item_id)
+	return item.get("challenge", "") == "" or is_completed(item.challenge)
+
+
+## Équipement choisi (retombe sur la fiole s'il n'est plus disponible).
+func selected_equipment() -> String:
+	var id := str(data.get("equipment", "flask"))
+	return id if is_item_unlocked(id) else "flask"
+
+
+func set_equipment(item_id: String) -> void:
+	data.equipment = item_id
+	save_data()
+
+
+## Variante choisie pour chaque emplacement de compétence de la classe (0 ou 1).
+func skill_choice(class_id: String) -> Array:
+	var all: Dictionary = data.get("skill_choice", {})
+	var c: Array = all.get(class_id, [0, 0])
+	return [int(c[0]) if c.size() > 0 else 0, int(c[1]) if c.size() > 1 else 0]
+
+
+func set_skill_choice(class_id: String, slot: int, variant: int) -> void:
+	var c := skill_choice(class_id)
+	c[slot] = variant
+	if not data.has("skill_choice") or not data.skill_choice is Dictionary:
+		data.skill_choice = {}
+	data.skill_choice[class_id] = c
+	save_data()

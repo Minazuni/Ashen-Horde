@@ -1,0 +1,708 @@
+extends Node3D
+## Scène de jeu : applique la classe choisie, relie joueur, ennemis, montée de
+## niveau, défis et HUD.
+
+const Upgrades := preload("res://scripts/upgrades.gd")
+const TITLE_SCENE := "res://scenes/title.tscn"
+const Pickup := preload("res://scripts/pickup.gd")
+const Explosion := preload("res://scripts/explosion.gd")
+const Skills := preload("res://scripts/skills.gd")
+const Equipment := preload("res://scripts/equipment.gd")
+const BUFF_DURATION := 8.0
+const HEART_HEAL := 30.0
+const BOMB_RADIUS := 8.0
+const BOMB_DAMAGE := 20.0
+
+var kills := 0
+var elapsed := 0.0
+## Niveau atteint par chaque amélioration (id -> niveau).
+var upgrade_levels := {}
+## Bonus temporaires actifs (id -> secondes restantes).
+var buffs := {}
+## Série d'ennemis abattus à moins de COMBO_WINDOW secondes d'intervalle.
+var combo := 0
+var best_combo := 0
+var _combo_timer := 0.0
+const COMBO_WINDOW := 2.5
+## Améliorations de diamant (voir upgrades.gd).
+var nova_enabled := false
+var heal_per_kill := 0.0
+var _nova_timer := 3.0
+const NOVA_INTERVAL := 3.0
+const NOVA_RADIUS := 7.0
+## Orage maudit (diamant) : un éclair toutes les STORM_INTERVAL secondes.
+var storm_enabled := false
+var _storm_timer := 1.5
+const STORM_INTERVAL := 1.5
+
+var _pending_levels := 0
+## Relances des propositions de montée de niveau (amélioration Destin : +1).
+var rerolls := 3
+var _challenge_timer := 0.0
+var _run_over := false
+var _smoke_test := false
+var _levelup_captured := false
+
+@onready var _player: CharacterBody3D = $Player
+@onready var _weapon: Node3D = $Player/AutoWeapon
+@onready var _spawner: Node3D = $EnemySpawner
+@onready var _hud: CanvasLayer = $HUD
+@onready var _zones: Node = $ZoneManager
+var _skills: Node
+var _equipment: Node
+
+
+func _ready() -> void:
+	_skills = Skills.new()
+	_skills.name = "Skills"
+	_player.add_child(_skills)
+	_equipment = Equipment.new()
+	_equipment.name = "Equipment"
+	_player.add_child(_equipment)
+	_apply_class(GameData.get_class_data(GameData.selected_class))
+	_spawner.enemy_killed.connect(_on_enemy_killed)
+	_player.hurt.connect(_on_player_hurt)
+	_zones.boss_defeated.connect(func(_z: int) -> void: kills += 1)
+	_player.died.connect(_on_player_died)
+	_player.revived.connect(_on_player_revived)
+	_hud.reroll_requested.connect(_on_reroll)
+	Sound.music("battle")
+	Sound.duck(false)
+	_player.xp_changed.connect(_hud.update_xp)
+	_player.leveled_up.connect(_on_player_leveled_up)
+	_hud.menu_requested.connect(_return_to_menu)
+	_hud.restart_requested.connect(_restart)
+	_hud.codex_requested.connect(func() -> void: _hud.show_codex(upgrade_levels, _weapon.style))
+	_hud.update_xp(_player.xp, _player.xp_to_next, _player.level)
+	if "--stress" in OS.get_cmdline_user_args():
+		_run_stress_test()
+	if "--jump-test" in OS.get_cmdline_user_args():
+		_run_jump_test()
+	if "--skills" in OS.get_cmdline_user_args():
+		_run_skill_test()
+	if "--xp-pace" in OS.get_cmdline_user_args():
+		_run_xp_pace_test()
+	if "--weapons" in OS.get_cmdline_user_args():
+		_run_weapon_test()
+	if "--smoke-test" in OS.get_cmdline_user_args():
+		_smoke_test = true
+		_run_smoke_test()
+
+
+func _apply_class(c: Dictionary) -> void:
+	_player.max_health = c.max_health
+	_player.health = c.max_health
+	_player.move_speed = c.move_speed
+	_player.health_regen = c.regen
+	_player.pickup_radius = c.pickup_radius
+	_weapon.fire_interval = c.fire_interval
+	_weapon.damage = c.damage
+	_weapon.projectile_count = c.projectile_count
+	_weapon.pierce = c.pierce
+	_weapon.attack_range = c.attack_range
+	_player.apply_class(c)
+	_skills.setup(c.id, _player, _weapon, GameData.skill_choice(c.id))
+	_equipment.setup(GameData.selected_equipment(), _player, _weapon)
+	var slot: Dictionary = _equipment.item.duplicate()
+	slot.key = KEY_F
+	_hud.setup_skills(_skills.skills + [slot])
+	_hud.set_class_name(c.name)
+
+
+func _process(delta: float) -> void:
+	elapsed += delta
+	_hud.update_stats(_player.health, _player.max_health, elapsed, kills)
+	_tick_buffs(delta)
+	_hud.update_dash(_player.dash_left, _player.dash_charges, _player.dash_progress)
+	_hud.update_skills([_skills.cooldowns[0], _skills.cooldowns[1], _equipment.cooldown],
+			[_skills.max_cooldown(0), _skills.max_cooldown(1), _equipment.max_cooldown()])
+	if nova_enabled and not _run_over:
+		_nova_timer -= delta
+		if _nova_timer <= 0.0:
+			_nova_timer = NOVA_INTERVAL
+			_soul_nova()
+	if storm_enabled and not _run_over:
+		_storm_timer -= delta
+		if _storm_timer <= 0.0:
+			_storm_timer = STORM_INTERVAL
+			_storm_strike()
+	if combo > 0:
+		_combo_timer -= delta
+		if _combo_timer <= 0.0:
+			combo = 0
+			_hud.update_combo(0)
+	# Défis accomplis en cours de partie : on prévient tout de suite.
+	_challenge_timer -= delta
+	if _challenge_timer <= 0.0 and not _run_over:
+		_challenge_timer = 0.5
+		for ch in GameData.check_challenges(_run_stats()):
+			_hud.show_toast("Défi accompli : %s\n%s" % [ch.name, GameData.reward_text(ch)])
+
+
+func _run_stats() -> Dictionary:
+	return {"time": elapsed, "level": _player.level, "kills": kills, "zone": _zones.zone,
+		"combo": best_combo, "bosses": _zones.bosses_killed}
+
+
+func _end_run() -> Array:
+	if _run_over:
+		return []
+	_run_over = true
+	return GameData.end_run(_run_stats())
+
+
+func _on_player_died() -> void:
+	Sound.duck(true)
+	var newly := _end_run()
+	var unlocked := []
+	for ch in newly:
+		unlocked.append(GameData.reward_text(ch))
+	_hud.show_game_over(elapsed, kills, _player.level, unlocked, _zones.zone)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = true
+
+
+func _return_to_menu() -> void:
+	_end_run()
+	get_tree().paused = false
+	get_tree().change_scene_to_file(TITLE_SCENE)
+
+
+func _restart() -> void:
+	_end_run()
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
+
+func _on_player_leveled_up(_level: int) -> void:
+	_pending_levels += 1
+	if not _hud.is_choosing:
+		_offer_upgrades()
+
+
+func _offer_upgrades(with_sound := true) -> void:
+	var options := Upgrades.pick(3, upgrade_levels, _player.level)
+	options = options.map(func(o): return Upgrades.for_weapon(o, _weapon.style))
+	if options.is_empty():
+		# Tout est au maximum : un soin complet à la place.
+		_pending_levels = 0
+		_player.heal(_player.max_health)
+		return
+	if with_sound:
+		Sound.play("level_up")
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_hud.show_level_up(_player.level - _pending_levels + 1, options, upgrade_levels, _on_upgrade_chosen, rerolls)
+	if _smoke_test:
+		_smoke_pick_first()
+
+
+## Relance : trois nouvelles propositions pour le même niveau.
+func _on_reroll() -> void:
+	if rerolls <= 0:
+		return
+	rerolls -= 1
+	_offer_upgrades(false)
+
+
+func _on_upgrade_chosen(option: Dictionary) -> void:
+	_apply_upgrade(option)
+	_pending_levels -= 1
+	if _pending_levels > 0:
+		_offer_upgrades()
+	else:
+		get_tree().paused = false
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Test automatique (voir README) : donne de l'XP, fait avancer et sauter le
+## joueur, ouvre le menu pause, affiche l'état de la partie, enregistre des
+## captures puis quitte.
+func _run_smoke_test() -> void:
+	await get_tree().create_timer(0.5).timeout
+	_player.add_xp(80)  # assez pour deux montées de niveau d'un coup
+	await get_tree().create_timer(2.0).timeout
+	var start := _player.global_position
+	Input.action_press("move_forward")
+	await get_tree().create_timer(1.5).timeout
+	Input.action_press("jump")
+	await get_tree().create_timer(0.3).timeout
+	Input.action_release("jump")
+	var jump_height := _player.global_position.y
+	await get_tree().create_timer(1.0).timeout
+	Input.action_release("move_forward")
+	_hud.show_toast("Défi accompli : Test\nClasse test débloquée")
+	await get_tree().create_timer(4.0).timeout
+	print("SMOKE fps=%d quality=%s" % [Engine.get_frames_per_second(), GameData.GRAPHICS_LEVELS[GameData.graphics_quality()]])
+	print("SMOKE class=%s moved=%.2f jump_y=%.2f enemies=%d kills=%d gems=%d hp=%.0f level=%d xp=%d/%d upgrades=%s" % [
+		GameData.selected_class, start.distance_to(_player.global_position), jump_height,
+		get_tree().get_node_count_in_group("enemies"), kills,
+		get_tree().get_node_count_in_group("gems"), _player.health,
+		_player.level, _player.xp, _player.xp_to_next, upgrade_levels])
+	_save_screenshot("smoke_test.png")
+	_hud.toggle_pause()
+	await get_tree().create_timer(0.4).timeout
+	_save_screenshot("smoke_pause.png")
+	_hud.show_codex(upgrade_levels, _weapon.style)
+	await get_tree().create_timer(0.4).timeout
+	_save_screenshot("smoke_codex.png")
+	_hud._codex.closed.emit()
+	_hud.toggle_pause()
+	await _smoke_test_zones()
+	get_tree().quit()
+
+
+func _smoke_pick_first() -> void:
+	await get_tree().create_timer(0.4).timeout
+	if not _levelup_captured:
+		_levelup_captured = true
+		_save_screenshot("smoke_levelup.png")
+		# Relance : de nouvelles propositions, une relance en moins.
+		var before := rerolls
+		_hud._reroll()
+		print("SMOKE reroll rerolls=%d->%d choosing=%s" % [before, rerolls, _hud.is_choosing])
+		return
+	_hud._choose(0)
+
+
+func _save_screenshot(file_name: String) -> void:
+	var path := ProjectSettings.globalize_path("user://" + file_name)
+	get_viewport().get_texture().get_image().save_png(path)
+	print("SMOKE screenshot=", path)
+
+
+# ---------- objets ramassables ----------
+
+## Appelé par pickup.gd quand le joueur ramasse un objet.
+func apply_pickup(kind: String) -> void:
+	var info: Dictionary = Pickup.KINDS.get(kind, {})
+	var color: Color = info.get("color", Color.WHITE)
+	match kind:
+		"heart":
+			_player.heal(HEART_HEAL)
+			_hud.show_pickup("Cœur  ·  +%d PV" % HEART_HEAL, color)
+		"magnet":
+			var count := 0
+			for gem in get_tree().get_nodes_in_group("gems"):
+				gem.attract()
+				count += 1
+			_hud.show_pickup("Aimant  ·  %d âmes attirées" % count, color)
+		"bomb":
+			_detonate_bomb()
+			_hud.show_pickup("Bombe !", color)
+		"boots":
+			buffs["boots"] = BUFF_DURATION
+			_player.speed_multiplier = 1.5
+			_hud.show_pickup("Bottes  ·  vitesse +50 %% pendant %d s" % BUFF_DURATION, color)
+		"bow":
+			buffs["bow"] = BUFF_DURATION
+			_weapon.fire_rate_multiplier = 2.0
+			_hud.show_pickup("Arc  ·  cadence x2 pendant %d s" % BUFF_DURATION, color)
+
+
+## Dégâts à tous les ennemis (gardiens compris) dans un rayon autour du joueur.
+## Les dégâts suivent la difficulté de la zone pour rester utiles.
+func _detonate_bomb() -> void:
+	var center := _player.global_position
+	var fx := Explosion.new()
+	fx.radius = BOMB_RADIUS
+	fx.height_ratio = 0.35
+	fx.position = center
+	add_child(fx)
+	get_tree().call_group("camera_rig", "shake", 0.6)
+	var damage: float = BOMB_DAMAGE * _zones.hp_mult()
+	for enemy in get_tree().get_nodes_in_group("enemies").duplicate():
+		if is_instance_valid(enemy) and enemy.global_position.distance_to(center) <= BOMB_RADIUS:
+			var push: Vector3 = enemy.global_position - center
+			enemy.take_damage(damage, push.normalized() * 16.0)
+
+
+func _tick_buffs(delta: float) -> void:
+	if buffs.is_empty():
+		return
+	for id in buffs.keys():
+		buffs[id] -= delta
+		if buffs[id] <= 0.0:
+			buffs.erase(id)
+			match id:
+				"boots": _player.speed_multiplier = 1.0
+				"bow": _weapon.fire_rate_multiplier = 1.0
+	_hud.update_buffs(buffs)
+
+
+## Suite du test automatique : objets, gardien, portail, zone 2.
+func _smoke_test_zones() -> void:
+	await get_tree().create_timer(0.5).timeout
+	# Le test reste immobile au milieu de la horde : on le rend plus robuste.
+	_player.max_health = 600.0
+	_player.heal(600.0)
+	while get_tree().paused:
+		await get_tree().process_frame
+	# Raretés : un menu avec Argent, Or et Diamant, puis les autres diamants.
+	get_tree().paused = true
+	var rare_options := [Upgrades.make_by_id("damage", "silver"), Upgrades.make_by_id("multishot", "gold"),
+		Upgrades.make_by_id("d_crown")]
+	rare_options = rare_options.map(func(o): return Upgrades.for_weapon(o, _weapon.style))
+	_hud.show_level_up(_player.level, rare_options, upgrade_levels, func(o: Dictionary) -> void:
+		_apply_upgrade(o)
+		get_tree().paused = false)
+	await get_tree().create_timer(0.4).timeout
+	_save_screenshot("smoke_rarity.png")
+	_hud._choose(2)
+	for id in ["d_nova", "d_vampire", "d_shadow", "d_fury", "d_storm", "d_phoenix", "d_titan", "d_hourglass",
+			"crit", "armor", "xp_gain", "skill_power", "leech", "knockback", "reroll",
+			"skill_area", "skill_echo", "skill_heal", "skill_haste", "skill_flow", "d_ritual", "d_twin"]:
+		_on_upgrade_chosen_silent(id)
+	print("SMOKE new_upgrades crit=%.2f armor=%.2f xp_mult=%.2f power=%.2f heal_kill=%.1f knock=%.2f storm=%s revives=%d cd_mult=%.2f" % [
+		_weapon.crit_chance, _player.armor_mult, _player.xp_mult, _skills.power_mult, heal_per_kill,
+		_weapon.knockback_mult, storm_enabled, _player.revives, _skills.cooldown_mult])
+	print("SMOKE skill_upgrades area=%.2f echo=%.2f heal=%.0f haste=%.2f flow=%.1f ritual=%s twin=%s rerolls=%d" % [
+		_skills.area_mult, _skills.echo_chance, _skills.heal_on_cast, _skills.haste_on_cast, _skills.flow_per_kill,
+		_skills.ritual, _skills.twin, rerolls])
+	var cast_ok: bool = _skills.use(0)
+	print("SMOKE skill_cast ok=%s cast_rate=%.2f" % [cast_ok, _weapon.cast_rate_mult])
+	var odds := {}
+	for i in 2000:
+		var r: String = Upgrades.roll_rarity(1).id
+		odds[r] = odds.get(r, 0) + 1
+	print("SMOKE rarity odds_lvl1=%s diamond_chance=%.3f dmg=%.1f shots=%d dash_mult=%.0f heal_per_kill=%.0f nova=%s" % [
+		odds, Upgrades.diamond_chance(1), _weapon.damage, _weapon.projectile_count,
+		_player.dash_damage_mult, heal_per_kill, nova_enabled])
+	await get_tree().create_timer(3.5).timeout
+	_save_screenshot("smoke_diamonds.png")
+	# Dash : deux charges, invulnérable pendant le dash.
+	_on_upgrade_chosen_silent("dash_charges")
+	var dash_start := _player.global_position
+	var hp_dash: float = _player.health
+	Input.action_press("dash")
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	Input.action_release("dash")
+	_player.take_damage(50)
+	var invulnerable: bool = _player.is_invulnerable()
+	await get_tree().create_timer(0.06).timeout
+	var dash_fov: float = get_tree().get_first_node_in_group("camera_rig")._camera.fov
+	_save_screenshot("smoke_dash.png")
+	# Chiffres de dégâts sur un ennemi juste devant la caméra.
+	var fwd := Vector3.FORWARD.rotated(Vector3.UP, _player.camera_yaw)
+	var dummy: Node3D = _spawner.spawn_at(_player.global_position + fwd * 4.0)
+	dummy.max_health = 999.0
+	dummy.health = 999.0
+	for n in [3.0, 12.0, 1.5]:
+		dummy.take_damage(n, fwd * 6.0)
+		await get_tree().create_timer(0.08).timeout
+	_save_screenshot("smoke_hit.png")
+	await get_tree().create_timer(0.3).timeout
+	print("SMOKE dash moved=%.2f invulnerable=%s hp=%.0f->%.0f charges=%d/%d" % [
+		dash_start.distance_to(_player.global_position), invulnerable, hp_dash, _player.health,
+		_player.dash_left, _player.dash_charges])
+	var kinds := Pickup.KINDS.keys()
+	var spawned := []
+	for i in kinds.size():
+		var p := Pickup.new()
+		p.kind = kinds[i]
+		var a: float = _player.camera_yaw + (i - 2) * 0.35
+		p.position = _player.global_position + Vector3(sin(a), 0.0, cos(a)) * -4.0
+		p.position.y = 0.0
+		add_child(p)
+		spawned.append(p)
+	await get_tree().create_timer(1.2).timeout
+	_save_screenshot("smoke_pickups.png")
+	while get_tree().paused:
+		await get_tree().process_frame
+	_player.take_damage(40)
+	var hp_before: float = _player.health
+	for p in spawned:
+		if is_instance_valid(p):
+			p.global_position = _player.global_position
+			await get_tree().create_timer(0.25).timeout
+	await get_tree().create_timer(0.3).timeout
+	print("SMOKE pickups hp=%.0f->%.0f buffs=%s speed_x=%.1f fire_x=%.1f gems_left=%d" % [
+		hp_before, _player.health, buffs, _player.speed_multiplier,
+		_weapon.fire_rate_multiplier, get_tree().get_node_count_in_group("gems")])
+
+	_zones.spawn_boss()
+	await get_tree().create_timer(2.5).timeout
+	_save_screenshot("smoke_boss.png")
+	var boss: Node3D = _zones.boss
+	print("SMOKE boss=%s hp=%.0f/%.0f zone=%d" % [boss.boss_name, boss.health, boss.max_health, _zones.zone])
+	boss.take_damage(boss.health + 1.0)
+	await get_tree().create_timer(1.5).timeout
+	var portal := get_tree().get_first_node_in_group("portal") as Node3D
+	print("SMOKE portal=%s pickups=%d" % [portal != null, get_tree().get_node_count_in_group("pickups")])
+	_save_screenshot("smoke_portal.png")
+	if portal:
+		_player.global_position = portal.global_position
+	await _zones.zone_changed
+	await get_tree().create_timer(2.5).timeout
+	print("SMOKE zone=%d name=%s enemies=%d level=%d" % [
+		_zones.zone, _zones.current().name,
+		get_tree().get_node_count_in_group("enemies"), _player.level])
+	_save_screenshot("smoke_zone2.png")
+	# Charge maximale : rythme d'apparition au plus haut pendant 8 s.
+	_player._invulnerable_time = 999.0
+	_spawner.elapsed = 900.0
+	await get_tree().create_timer(8.0).timeout
+	print("SMOKE stress enemies=%d (max %d) gems=%d fps=%d" % [
+		get_tree().get_node_count_in_group("enemies"), _spawner.max_enemies,
+		get_tree().get_node_count_in_group("gems"), Engine.get_frames_per_second()])
+	_save_screenshot("smoke_stress.png")
+	print("SMOKE feel dash_fov=%.1f best_combo=%d kills=%d" % [dash_fov, best_combo, kills])
+
+
+## Applique une amélioration sans passer par le menu (test automatique).
+func _on_upgrade_chosen_silent(id: String, rarity := "bronze") -> void:
+	_apply_upgrade(Upgrades.make_by_id(id, rarity))
+
+
+func _apply_upgrade(option: Dictionary) -> void:
+	Upgrades.apply(option, _player, _weapon, self)
+	upgrade_levels[option.id] = upgrade_levels.get(option.id, 0) + 1
+	if option.diamond:
+		_hud.show_toast("Bénédiction de diamant
+%s" % option.name)
+
+
+# ---------- sensations ----------
+
+func _on_enemy_killed() -> void:
+	kills += 1
+	_skills.on_kill()
+	if heal_per_kill > 0.0:
+		_player.heal(heal_per_kill)
+	combo += 1
+	best_combo = maxi(best_combo, combo)
+	_combo_timer = COMBO_WINDOW
+	_hud.update_combo(combo)
+
+
+func _on_player_hurt(amount: float) -> void:
+	get_tree().call_group("camera_rig", "shake", clampf(amount / 40.0, 0.2, 0.6))
+	_hud.flash_hurt(clampf(amount / 60.0, 0.18, 0.45))
+
+
+## Test de charge (voir README) : ennemis au plafond pendant 10 s, affiche les FPS.
+func _run_stress_test() -> void:
+	_player._invulnerable_time = 9999.0
+	_spawner.elapsed = 900.0
+	var samples: Array[float] = []
+	for i in 7:
+		await get_tree().create_timer(2.0).timeout
+		print("STRESS t=%ds enemies=%d fps=%d physics_ms=%.1f process_ms=%.1f" % [
+			(i + 1) * 2, get_tree().get_node_count_in_group("enemies"), Engine.get_frames_per_second(),
+			Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0])
+		if i >= 2:
+			samples.append(Engine.get_frames_per_second())
+	var total := 0.0
+	for s in samples:
+		total += s
+	print("STRESS moyenne_fps=%.0f (t=6 à 14 s, horde rassemblée) max_enemies=%d" % [total / samples.size(), _spawner.max_enemies])
+	get_tree().quit()
+
+
+## Nova d'âmes : onde qui frappe tous les ennemis proches.
+func _soul_nova() -> void:
+	var center := _player.global_position
+	var fx := Explosion.new()
+	fx.radius = NOVA_RADIUS
+	fx.color = Color(0.55, 0.8, 1.0)
+	fx.height_ratio = 0.12
+	fx.opacity = 0.4
+	fx.position = center
+	add_child(fx)
+	get_tree().call_group("camera_rig", "shake", 0.25)
+	var damage: float = _weapon.damage * 4.0
+	for enemy in get_tree().get_nodes_in_group("enemies").duplicate():
+		if is_instance_valid(enemy) and enemy.global_position.distance_to(center) <= NOVA_RADIUS:
+			var push: Vector3 = enemy.global_position - center
+			enemy.take_damage(damage, push.normalized() * 12.0)
+
+
+## Test des armes (voir README) : chaque classe combat 3 s, avec une capture prise
+## juste après un coup ou un tir.
+func _run_weapon_test() -> void:
+	_player._invulnerable_time = 9999.0
+	_player.xp_to_next = 1000000
+	# Peu d'ennemis, placés à la main : les projectiles restent visibles.
+	_spawner.max_enemies = 4
+	for c in GameData.CLASSES:
+		_apply_class(c)
+		for e in get_tree().get_nodes_in_group("enemies"):
+			e.queue_free()
+		var p := _player.global_position
+		for off in [Vector3(-7, 0, -6), Vector3(7, 0, -7), Vector3(-2, 0, -10), Vector3(3, 0, 8)]:
+			_spawner.spawn_at(p + off)
+		var before := kills
+		await get_tree().create_timer(1.6).timeout
+		var interval: float = _weapon.fire_interval / _weapon.fire_rate_multiplier
+		for i in 400:
+			await get_tree().physics_frame
+			if _weapon._timer >= interval - 0.03:
+				break
+		await get_tree().create_timer(0.07 if c.weapon in ["sword", "greatsword"] else 0.12).timeout
+		_save_screenshot("weapon_%s.png" % c.id)
+		print("WEAPON class=%s style=%s kills=%d fps=%d" % [c.id, _weapon.style, kills - before, Engine.get_frames_per_second()])
+	get_tree().quit()
+
+
+## Test de la hauteur des contacts : un squelette collé au joueur ne le blesse pas
+## quand il est en l'air au-dessus de lui, mais le blesse au sol.
+func _run_jump_test() -> void:
+	_spawner.max_enemies = 0
+	_weapon.process_mode = Node.PROCESS_MODE_DISABLED
+	await get_tree().create_timer(0.3).timeout
+	for e in get_tree().get_nodes_in_group("enemies"):
+		e.queue_free()
+	_player.global_position.y = 2.0
+	_player.velocity.y = 0.0
+	var ground := Vector3(_player.global_position.x + 0.5, 0.0, _player.global_position.z)
+	_player._invulnerable_time = 0.6
+	var enemy: Node3D = _spawner.spawn_at(ground)
+	enemy.spawn_time = 0.0
+	for i in 30:  # le squelette apparaît un peu en l'air : on attend qu'il touche le sol
+		_player.global_position.y = 2.0
+		_player.velocity.y = 0.0
+		await get_tree().physics_frame
+	var hp_start: float = _player.health
+	for i in 120:  # 2 s maintenu à 2 m au-dessus du sol
+		_player.global_position.y = 2.0
+		_player.velocity.y = 0.0
+		await get_tree().physics_frame
+	var hp_air: float = _player.health
+	print("JUMP enemy_y=%.2f player_y=%.2f" % [enemy.global_position.y, _player.global_position.y])
+	await get_tree().create_timer(2.0).timeout  # retombe au contact
+	print("JUMP hp_start=%.0f hp_after_air=%.0f hp_after_ground=%.0f" % [hp_start, hp_air, _player.health])
+	get_tree().quit()
+
+
+## Test des compétences (voir README) : chaque classe lance ses deux compétences
+## au milieu de quelques squelettes, avec une capture pour chacune.
+func _run_skill_test() -> void:
+	_spawner.max_enemies = 10
+	_player.xp_to_next = 1000000
+	var runs := []
+	for c in GameData.CLASSES:
+		for v in 2:
+			runs.append([c, v])
+	for run in runs:
+		var c: Dictionary = run[0]
+		var v: int = run[1]
+		_apply_class(c)
+		_skills.setup(c.id, _player, _weapon, [v, v])
+		_player.max_health = 1000.0
+		_player.health = 1000.0
+		for e in get_tree().get_nodes_in_group("enemies"):
+			e.queue_free()
+		var p := _player.global_position
+		for k in 8:
+			var at := p + Vector3.FORWARD.rotated(Vector3.UP, TAU * k / 8.0) * (3.0 + k % 3)
+			at.y = 0.0
+			_spawner.spawn_at(at)
+		await get_tree().create_timer(1.3).timeout
+		for i in 2:
+			var before := kills
+			var hp_before: float = _player.health
+			var ok: bool = _skills.use(i)
+			await get_tree().create_timer(0.35).timeout
+			_save_screenshot("skill_%s_%d%s.png" % [c.id, i + 1, "b" if v == 1 else ""])
+			await get_tree().create_timer(1.2).timeout
+			print("SKILL class=%s skill=%s used=%s kills=%d invuln=%s dmg_mult=%.1f speed=%.1f rate=%.1f hp=%.0f->%.0f cd=%.1f" % [
+				c.id, _skills.skills[i].id, ok, kills - before, _player.is_invulnerable(),
+				_player.damage_taken_mult, _player.skill_speed_mult, _weapon.skill_rate_mult,
+				hp_before, _player.health, _skills.cooldowns[i]])
+		await get_tree().create_timer(4.0).timeout
+		print("SKILL class=%s after: wdmg=%.1f slot1=%s slot2=%s invuln=%s dmg_mult=%.1f speed=%.1f rate=%.1f pierce=%d regen=%.1f" % [
+			c.id, _weapon.damage_mult, _skills.skills[0].id, _skills.skills[1].id, _player.is_invulnerable(), _player.damage_taken_mult, _player.skill_speed_mult,
+			_weapon.skill_rate_mult, _weapon.pierce, _player.health_regen])
+	# Équipements : chacun utilisé une fois au milieu de quelques ennemis.
+	for it in Equipment.ITEMS:
+		for k in 6:
+			_spawner.spawn_at(_player.global_position + Vector3.FORWARD.rotated(Vector3.UP, TAU * k / 6.0) * 4.0)
+		await get_tree().create_timer(0.8).timeout
+		_player.health = 500.0
+		_equipment.setup(it.id, _player, _weapon)
+		var before := kills
+		var ok: bool = _equipment.use()
+		await get_tree().create_timer(0.3).timeout
+		_save_screenshot("equip_%s.png" % it.id)
+		print("EQUIP item=%s used=%s kills=%d hp=%.0f invuln=%s dmg_mult=%.1f tick=%.1f cd=%.0f" % [
+			it.id, ok, kills - before, _player.health, _player.is_invulnerable(),
+			_weapon.damage_mult, _skills.tick_mult, _equipment.cooldown])
+		await get_tree().create_timer(1.0).timeout
+	await get_tree().create_timer(8.0).timeout
+	print("EQUIP after: dmg_mult=%.1f tick=%.1f" % [_weapon.damage_mult, _skills.tick_mult])
+	get_tree().quit()
+
+
+## Rythme de montée de niveau (voir README) : 3 minutes de jeu accélérées x4, joueur
+## immobile et invulnérable, améliorations choisies automatiquement. Indicatif : un
+## vrai joueur qui bouge ramasse plus d'âmes.
+func _run_xp_pace_test() -> void:
+	_player._invulnerable_time = 99999.0
+	Engine.time_scale = 4.0
+	for minute in [1, 2, 3]:
+		while elapsed < minute * 60.0:
+			if _hud.is_choosing:
+				# Menu de montée de niveau ouvert : on prend la première proposition.
+				_hud._choose(0)
+			await get_tree().process_frame
+		print("XPPACE minute=%d level=%d kills=%d" % [minute, _player.level, kills])
+	Engine.time_scale = 1.0
+	get_tree().quit()
+
+
+## Orage maudit : un éclair frappe un ennemi au hasard à moins de 16 m.
+func _storm_strike() -> void:
+	var center := _player.global_position
+	var near := get_tree().get_nodes_in_group("enemies").filter(func(e):
+		return is_instance_valid(e) and e.global_position.distance_to(center) < 16.0)
+	if near.is_empty():
+		return
+	var target: Node3D = near.pick_random()
+	var at := target.global_position
+	var bolt := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 0.12
+	mesh.bottom_radius = 0.25
+	mesh.height = 14.0
+	bolt.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.7, 0.85, 1.0, 0.9)
+	bolt.material_override = mat
+	bolt.position = at + Vector3.UP * 7.0
+	add_child(bolt)
+	var tween := bolt.create_tween()
+	tween.tween_property(mat, "albedo_color:a", 0.0, 0.25)
+	tween.tween_callback(bolt.queue_free)
+	var fx := Explosion.new()
+	fx.radius = 2.2
+	fx.color = Color(0.6, 0.8, 1.0)
+	fx.height_ratio = 0.3
+	fx.opacity = 0.45
+	fx.position = at
+	add_child(fx)
+	var damage: float = _weapon.damage * 6.0
+	for enemy in get_tree().get_nodes_in_group("enemies").duplicate():
+		if is_instance_valid(enemy) and enemy.global_position.distance_to(at) <= 2.2:
+			enemy.take_damage(damage, Vector3.ZERO)
+
+
+## Cendres du phénix : explosion qui repousse tout, et un message.
+func _on_player_revived() -> void:
+	var center := _player.global_position
+	var fx := Explosion.new()
+	fx.radius = 9.0
+	fx.color = Color(1.0, 0.55, 0.2)
+	fx.height_ratio = 0.2
+	fx.opacity = 0.5
+	fx.position = center
+	add_child(fx)
+	get_tree().call_group("camera_rig", "shake", 0.6)
+	for enemy in get_tree().get_nodes_in_group("enemies").duplicate():
+		if is_instance_valid(enemy) and enemy.global_position.distance_to(center) <= 9.0:
+			var push: Vector3 = enemy.global_position - center
+			enemy.take_damage(_weapon.damage * 5.0, push.normalized() * 22.0)
+	_hud.show_toast("Cendres du phénix\nTu renais !")

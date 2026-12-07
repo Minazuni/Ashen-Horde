@@ -1,0 +1,15 @@
+# Cache et imports générés par Godot 4
+.godot/
+*.tmp
+*.translation
+
+# Exports du jeu
+/builds/
+/export/
+
+# Fichiers système / éditeurs
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

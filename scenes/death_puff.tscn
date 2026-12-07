@@ -1,0 +1,49 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/one_shot_fx.gd" id="1_fx"]
+
+[sub_resource type="Gradient" id="Grad_soft"]
+offsets = PackedFloat32Array(0, 1)
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="Tex_soft"]
+gradient = SubResource("Grad_soft")
+width = 64
+height = 64
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[sub_resource type="StandardMaterial3D" id="Mat_puff"]
+transparency = 1
+shading_mode = 0
+vertex_color_use_as_albedo = true
+albedo_texture = SubResource("Tex_soft")
+billboard_mode = 3
+
+[sub_resource type="QuadMesh" id="Mesh_puff"]
+material = SubResource("Mat_puff")
+size = Vector2(0.35, 0.35)
+
+[sub_resource type="Gradient" id="Grad_puff"]
+offsets = PackedFloat32Array(0, 0.3, 1)
+colors = PackedColorArray(0.75, 0.85, 1, 0.9, 0.45, 0.5, 0.6, 0.6, 0.2, 0.2, 0.25, 0)
+
+[node name="DeathPuff" type="CPUParticles3D"]
+emitting = false
+amount = 6
+lifetime = 0.9
+one_shot = true
+explosiveness = 0.9
+mesh = SubResource("Mesh_puff")
+emission_shape = 1
+emission_sphere_radius = 0.4
+direction = Vector3(0, 1, 0)
+spread = 70.0
+gravity = Vector3(0, 1.5, 0)
+initial_velocity_min = 0.8
+initial_velocity_max = 2.5
+scale_amount_min = 0.5
+scale_amount_max = 1.3
+color_ramp = SubResource("Grad_puff")
+script = ExtResource("1_fx")

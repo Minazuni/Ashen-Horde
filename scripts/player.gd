@@ -1,0 +1,294 @@
+extends CharacterBody3D
+## Personnage joueur : déplacement relatif à la caméra, saut, points de vie.
+
+signal health_changed(current: float, maximum: float)
+signal died
+signal hurt(amount: float)
+signal xp_changed(xp: int, needed: int, level: int)
+signal leveled_up(level: int)
+
+@export var move_speed := 9.5
+@export var acceleration := 90.0
+@export var jump_velocity := 9.0
+@export var max_health := 100.0
+## Distance à laquelle les gemmes d'XP sont attirées.
+@export var pickup_radius := 3.0
+## PV regagnés par seconde.
+@export var health_regen := 0.0
+@export_group("Dash")
+## Distance parcourue par un dash.
+@export var dash_distance := 5.0
+## Nombre de dashs utilisables d'affilée.
+@export var dash_charges := 1
+## Temps pour récupérer une charge.
+@export var dash_recharge := 1.2
+@export var dash_duration := 0.18
+## Durée d'invulnérabilité à chaque dash (un peu plus longue que le dash).
+@export var dash_invulnerability := 0.35
+## Dégâts du dash aux ennemis traversés, en multiple des dégâts de l'arme (0 = aucun).
+var dash_damage_mult := 0.0
+@export_group("")
+
+var health := 0.0
+## Orientation horizontale de la caméra, mise à jour par CameraRig.
+var camera_yaw := 0.0
+## Bonus temporaire de vitesse (bottes).
+var speed_multiplier := 1.0
+## Bonus des compétences (distincts des objets ramassés, qui ont leurs propres valeurs).
+var skill_speed_mult := 1.0
+## Part des dégâts réellement subis (Peau de fer : 0,3).
+var damage_taken_mult := 1.0
+## PV régénérés par seconde en plus, pendant une compétence (Peau de fer).
+var skill_regen := 0.0
+## Part des dégâts subis après armure (Carapace, Colosse d'os).
+var armor_mult := 1.0
+## Multiplicateur d'expérience (Érudition).
+var xp_mult := 1.0
+## Résurrections restantes (Cendres du phénix).
+var revives := 0
+signal revived
+var _xp_frac := 0.0
+var is_dead := false
+var level := 1
+var xp := 0
+var xp_to_next := xp_needed_for(1)
+## Charges de dash disponibles et progression de la suivante (0 à 1).
+var dash_left := 1
+var dash_progress := 0.0
+var ember_color := Color(1.0, 0.55, 0.2)
+
+var _dash_time := 0.0
+var _dash_dir := Vector3.ZERO
+var _invulnerable_time := 0.0
+var _ghost_timer := 0.0
+var _dash_hits: Array = []
+
+var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+
+const HERO_MODEL := "res://assets/models/kaykit/adventurers/%s.glb"
+## Les modèles KayKit mesurent ~2,4 m : ramenés à ~1,9 m.
+const MODEL_SCALE := 0.78
+
+@onready var _visual: Node3D = $Visual
+@onready var _model: Node3D = $Visual/Model
+
+
+func _ready() -> void:
+	add_to_group("player")
+	health = max_health
+	dash_left = dash_charges
+
+
+func _physics_process(delta: float) -> void:
+	if is_dead:
+		return
+
+	var regen := health_regen + skill_regen
+	if regen > 0.0 and health < max_health:
+		heal(regen * delta)
+
+	if not is_on_floor():
+		# On retombe plus vite qu'on ne monte : saut plus vif.
+		velocity.y -= _gravity * delta * (1.7 if velocity.y < 0.0 else 1.15)
+	if Input.is_action_just_pressed("jump") and is_on_floor():
+		velocity.y = jump_velocity
+
+	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var direction := Vector3(input.x, 0.0, input.y).rotated(Vector3.UP, camera_yaw)
+	_update_dash(delta, direction)
+	if _dash_time > 0.0:
+		move_and_slide()
+		_update_animation()
+		return
+	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
+	horizontal = horizontal.move_toward(direction * move_speed * speed_multiplier * skill_speed_mult, acceleration * delta)
+	velocity.x = horizontal.x
+	velocity.z = horizontal.z
+
+	move_and_slide()
+
+	if direction.length_squared() > 0.01:
+		var target_yaw := atan2(-direction.x, -direction.z)
+		_visual.rotation.y = lerp_angle(_visual.rotation.y, target_yaw, 20.0 * delta)
+	_update_animation()
+
+	# Filet de sécurité si on tombe du plateau.
+	if global_position.y < -20.0:
+		global_position = Vector3(0, 2, 0)
+		velocity = Vector3.ZERO
+
+
+func take_damage(amount: float) -> void:
+	if is_dead or is_invulnerable():
+		return
+	amount *= damage_taken_mult * armor_mult
+	health = maxf(health - amount, 0.0)
+	health_changed.emit(health, max_health)
+	hurt.emit(amount)
+	Sound.play("hurt")
+	if health <= 0.0 and revives > 0:
+		revives -= 1
+		health = max_health * 0.6
+		_invulnerable_time = 2.0
+		health_changed.emit(health, max_health)
+		Sound.play("revive")
+		revived.emit()
+		return
+	if health <= 0.0:
+		is_dead = true
+		# La partie se met en pause : l'animation de mort, elle, continue.
+		_model.process_mode = Node.PROCESS_MODE_ALWAYS
+		_model.play("Death_A", 0.1)
+		died.emit()
+
+
+func heal(amount: float) -> void:
+	if is_dead:
+		return
+	health = minf(health + amount, max_health)
+	health_changed.emit(health, max_health)
+
+
+func add_xp(amount: int) -> void:
+	if is_dead:
+		return
+	var gained := amount * xp_mult + _xp_frac
+	_xp_frac = gained - floorf(gained)
+	xp += int(gained)
+	while xp >= xp_to_next:
+		xp -= xp_to_next
+		level += 1
+		xp_to_next = xp_needed_for(level)
+		leveled_up.emit(level)
+	xp_changed.emit(xp, xp_to_next, level)
+
+
+## XP pour passer du niveau `lvl` au suivant : 30, 47, 70, 97, 130, 167, 210…
+## (environ niveau 6 à 1 min, 10 à 2 min, 12 à 3 min ; voir le test --xp-pace).
+static func xp_needed_for(lvl: int) -> int:
+	var n := lvl - 1
+	return 30 + 15 * n + int(2.5 * n * n)
+
+
+## Couleurs de la classe : armure, cape, braise (orbe, visière, projectiles).
+func apply_class(c: Dictionary) -> void:
+	var ember: Color = c.ember
+	_model.setup(HERO_MODEL % c.get("model", "Knight"), MODEL_SCALE, "hero", {
+		"tint": c.get("model_tint", Color.WHITE), "metallic": c.get("metal", 0.15),
+		"rim": c.get("rim", Color(0, 0, 0, 0)),
+	}, c.get("hide", []))
+	_model.play("Idle", 0.0)
+	# Seule la magicienne garde l'orbe de braise flottant ; les autres frappent
+	# avec leur arme (la lumière reste, pour éclairer le personnage).
+	var style: String = c.get("weapon", "orb")
+	$AutoWeapon.style = style
+	var magic: bool = $AutoWeapon.is_magic()
+	$AutoWeapon.color = ember
+	$AutoWeapon/Ember.visible = magic
+	$AutoWeapon/Sparks.emitting = magic
+	$AutoWeapon/Sparks.visible = magic
+	$AutoWeapon/Ember.material_override = _glow(ember, 7.0)
+	$AutoWeapon/EmberLight.light_color = ember.lerp(Color.WHITE, 0.2)
+	$AutoWeapon/EmberLight.light_energy = 2.2 if magic else 1.2
+	ember_color = ember
+	$AutoWeapon.projectile_material = _glow(ember.lerp(Color.WHITE, 0.25), 5.0)
+
+
+func _glow(color: Color, energy: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.emission_enabled = true
+	m.emission = color
+	m.emission_energy_multiplier = energy
+	return m
+
+
+# ---------- dash ----------
+
+func is_invulnerable() -> bool:
+	return _invulnerable_time > 0.0
+
+
+## Recharge des charges, déclenchement et déplacement du dash.
+func _update_dash(delta: float, direction: Vector3) -> void:
+	_invulnerable_time -= delta
+	if dash_left < dash_charges:
+		dash_progress += delta / dash_recharge
+		if dash_progress >= 1.0:
+			dash_progress = 0.0
+			dash_left += 1
+	else:
+		dash_progress = 0.0
+
+	if Input.is_action_just_pressed("dash") and dash_left > 0 and _dash_time <= 0.0:
+		dash_left -= 1
+		_dash_time = dash_duration
+		Sound.play("dash")
+		_invulnerable_time = dash_invulnerability
+		# Sans direction, on file droit devant soi.
+		if direction.length_squared() > 0.01:
+			_dash_dir = direction.normalized()
+		else:
+			_dash_dir = Vector3.FORWARD.rotated(Vector3.UP, _visual.rotation.y)
+		_visual.rotation.y = atan2(-_dash_dir.x, -_dash_dir.z)
+		_ghost_timer = 0.0
+		_dash_hits.clear()
+
+	if _dash_time > 0.0:
+		_dash_time -= delta
+		var speed := dash_distance / dash_duration
+		velocity = Vector3(_dash_dir.x * speed, 0.0, _dash_dir.z * speed)
+		_ghost_timer -= delta
+		if _ghost_timer <= 0.0:
+			_ghost_timer = dash_duration / 4.0
+			_spawn_ghost()
+		if dash_damage_mult > 0.0:
+			_dash_strike()
+		if _dash_time <= 0.0:
+			# Fin du dash : on garde l'élan à vitesse normale.
+			velocity = _dash_dir * move_speed * speed_multiplier
+
+
+## Image rémanente translucide du personnage (pose du moment), qui s'efface aussitôt.
+func _spawn_ghost() -> void:
+	if _model.model == null:
+		return
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.albedo_color = Color(ember_color, 0.4)
+	var ghost: Node3D = _model.snapshot(mat)
+	get_tree().current_scene.add_child(ghost)
+	ghost.global_transform = _model.model.global_transform
+	var tween := ghost.create_tween()
+	tween.tween_property(mat, "albedo_color:a", 0.0, 0.3)
+	tween.tween_callback(ghost.queue_free)
+
+
+## Pas de l'ombre : chaque ennemi traversé pendant le dash est taillé une fois.
+func _dash_strike() -> void:
+	var damage: float = $AutoWeapon.damage * dash_damage_mult
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		if enemy in _dash_hits or not is_instance_valid(enemy):
+			continue
+		var d: Vector3 = enemy.global_position - global_position
+		d.y = 0.0
+		if d.length() < 1.8:
+			_dash_hits.append(enemy)
+			enemy.take_damage(damage, _dash_dir * 10.0)
+
+
+## Animation selon l'état : dash, saut, course (vitesse adaptée) ou repos.
+func _update_animation() -> void:
+	if _dash_time > 0.0:
+		_model.play("Dodge_Forward", 0.05, 2.4)
+		return
+	if not is_on_floor():
+		_model.play("Jump_Idle", 0.15)
+		return
+	var h := Vector2(velocity.x, velocity.z).length()
+	if h > 0.6:
+		_model.play("Running_A", 0.12, clampf(h / 8.0, 0.7, 1.8))
+	else:
+		_model.play("Idle", 0.2)

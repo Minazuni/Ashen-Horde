@@ -1,0 +1,291 @@
+extends Node3D
+## Arme automatique du personnage. Les améliorations (dégâts, cadence, projectiles,
+## perforation, portée) agissent sur les mêmes valeurs quelle que soit l'arme.
+##
+## Styles (`style`, réglé par la classe) :
+## - sword    : épée, coup circulaire autour du joueur. Un projectile de plus élargit
+##              l'arc du coup, la perforation allonge la lame, la portée = allonge.
+## - orb      : braises magiques tirées par l'orbe flottant.
+## - crossbow : carreaux d'arbalète rapides.
+## - axe      : haches lancées qui tournoient.
+## - knives   : couteaux de lancer.
+## - greatsword : épée à deux mains, arc plus large (230°), plus de recul.
+## - soul     : âmes magiques lentes qui poursuivent les ennemis.
+
+const ModelStyle := preload("res://scripts/model_style.gd")
+const KIT := "res://assets/models/kaykit/"
+## Réglages des armes à distance. scene : modèle du projectile (null = braise),
+## scale : taille du modèle, spin : rotation en tours/s, anim : geste du personnage.
+const STYLES := {
+	"orb": {"scene": "", "speed": 32.0, "anim": "Spellcast_Shoot", "anim_speed": 2.5},
+	"crossbow": {"scene": KIT + "skeletons/Skeleton_Arrow.gltf", "scale": 1.0, "flip": true, "speed": 46.0,
+		"anim": "2H_Ranged_Shoot", "anim_speed": 2.2},
+	"axe": {"scene": KIT + "skeletons/Skeleton_Axe.gltf", "scale": 0.6, "speed": 22.0, "spin": 2.5,
+		"knockback": 11.0, "anim": "Throw", "anim_speed": 2.4},
+	"knives": {"scene": KIT + "adventurers/dagger.gltf", "scale": 0.6, "speed": 38.0,
+		"anim": "Throw", "anim_speed": 2.8},
+	"soul": {"scene": "", "speed": 19.0, "homing": 6.0, "anim": "Spellcast_Shoot", "anim_speed": 2.0},
+}
+## Gestes de l'épée, joués à tour de rôle.
+const SWORD_ANIMS := ["1H_Melee_Attack_Slice_Horizontal", "1H_Melee_Attack_Slice_Diagonal"]
+const GREATSWORD_ANIMS := ["2H_Melee_Attack_Slice", "2H_Melee_Attack_Chop"]
+## Ouverture de base de l'arc du coup, en degrés.
+const SWORD_ARC := {"sword": 150.0, "greatsword": 230.0}
+
+@export var projectile_scene: PackedScene
+@export var fire_interval := 0.6
+@export var attack_range := 18.0
+@export var damage := 1.0
+## Nombre de projectiles par tir (chacun vise un ennemi différent si possible).
+@export var projectile_count := 1
+## Nombre d'ennemis supplémentaires qu'un projectile peut traverser.
+@export var pierce := 0
+var style := "orb"
+## Couleur de la classe (braises, liseré des armes, traînée de l'épée).
+var color := Color(1.0, 0.55, 0.2)
+## Matériau du cœur des braises ; null = celui de la scène.
+var projectile_material: Material
+## Bonus temporaire de cadence de tir (arc) : 2.0 = deux fois plus vite.
+var fire_rate_multiplier := 1.0
+## Bonus de cadence des compétences (Œil du chasseur).
+var skill_rate_mult := 1.0
+## Chance de coup critique (dégâts x2) et multiplicateur de recul (améliorations).
+var crit_chance := 0.0
+var knockback_mult := 1.0
+## Multiplicateur temporaire des dégâts (Étendard de guerre).
+var damage_mult := 1.0
+## Bonus de cadence après une compétence (Ferveur).
+var cast_rate_mult := 1.0
+
+var _timer := 0.0
+var _swing := 0
+static var _scenes := {}
+static var _arc_meshes := {}
+var _slashes: Array[MeshInstance3D] = []
+
+
+func _physics_process(delta: float) -> void:
+	_timer -= delta
+	if _timer > 0.0:
+		return
+	if is_melee():
+		_sword_physics()
+		return
+	if projectile_scene == null:
+		return
+	var targets := _find_nearest_enemies(projectile_count, attack_range)
+	if targets.is_empty():
+		return
+	_timer = fire_interval / (fire_rate_multiplier * skill_rate_mult * cast_rate_mult)
+	_gesture(STYLES.get(style, STYLES.orb))
+	_shot_sound()
+
+	for i in projectile_count:
+		var target: Node3D = targets[i % targets.size()]
+		var aim := target.global_position + Vector3.UP * 0.7 - _origin()
+		# Plus de projectiles que de cibles : on écarte les tirs en éventail.
+		var extra := i / targets.size()
+		if extra > 0:
+			var side := 1.0 if extra % 2 == 1 else -1.0
+			aim = aim.rotated(Vector3.UP, side * deg_to_rad(12.0) * ceilf(extra / 2.0))
+		_fire(aim.normalized())
+
+
+## Point de départ des projectiles : l'orbe pour la magie, la main sinon.
+func _origin() -> Vector3:
+	if is_magic():
+		return global_position
+	return get_parent().global_position + Vector3.UP * 1.15
+
+
+func _fire(direction: Vector3) -> void:
+	var cfg: Dictionary = STYLES.get(style, STYLES.orb)
+	var projectile := projectile_scene.instantiate()
+	projectile.direction = direction
+	projectile.damage = hit_damage()
+	projectile.pierce = pierce
+	projectile.speed = cfg.speed
+	projectile.knockback = cfg.get("knockback", projectile.knockback) * knockback_mult
+	projectile.homing = cfg.get("homing", 0.0)
+	projectile.position = _origin() + direction * 0.4
+	if cfg.scene != "":
+		projectile.visual = _weapon_model(cfg.scene)
+		projectile.visual.scale = Vector3.ONE * cfg.scale
+		projectile.spin = cfg.get("spin", 0.0)
+		projectile.flip = cfg.get("flip", false)
+	elif projectile_material:
+		projectile.core_material = projectile_material
+	get_tree().current_scene.add_child(projectile)
+
+
+## Modèle 3D d'un projectile, habillé comme les armes des héros.
+func _weapon_model(path: String) -> Node3D:
+	if not _scenes.has(path):
+		_scenes[path] = load(path)
+	var model: Node3D = _scenes[path].instantiate()
+	ModelStyle.apply(model, "hero", {"rim": Color(color, 0.35), "metallic": 0.5})
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return model
+
+
+func _gesture(cfg: Dictionary) -> void:
+	var model := get_parent().get_node_or_null("Visual/Model")
+	if model and model.has_method("upper_action"):
+		model.upper_action(cfg.anim, cfg.anim_speed)
+
+
+# ---------- épée ----------
+
+func _sword_reach() -> float:
+	return attack_range * (1.0 + 0.15 * pierce)
+
+
+func _sword_physics() -> void:
+	var reach := _sword_reach()
+	var targets := _find_nearest_enemies(1, reach + 1.8)
+	if targets.is_empty():
+		return
+	var target: Node3D = targets[0]
+	var origin: Vector3 = get_parent().global_position
+	var to := target.global_position - origin
+	to.y = 0.0
+	if to.length() > reach + _radius_of(target):
+		return
+	_timer = fire_interval / (fire_rate_multiplier * skill_rate_mult * cast_rate_mult)
+	var dir := to.normalized() if to.length() > 0.01 else Vector3.FORWARD
+	var arc := minf(deg_to_rad(SWORD_ARC.get(style, 150.0) + 45.0 * (projectile_count - 1)), TAU)
+	var cos_half := cos(arc * 0.5)
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		var d: Vector3 = enemy.global_position - origin
+		d.y = 0.0
+		var dist := d.length()
+		if dist > reach + _radius_of(enemy):
+			continue
+		var n := d / dist if dist > 0.01 else dir
+		if arc < TAU - 0.01 and n.dot(dir) < cos_half:
+			continue
+		enemy.take_damage(hit_damage(), n * (14.0 if style == "greatsword" else 9.0) * knockback_mult)
+	_slash_fx(origin, dir, reach, arc)
+	Sound.play("swing", 0.0, 0.75 if style == "greatsword" else 1.0)
+	var anims: Array = GREATSWORD_ANIMS if style == "greatsword" else SWORD_ANIMS
+	_gesture({"anim": anims[_swing % anims.size()], "anim_speed": 2.2 if style == "greatsword" else 2.6})
+	_swing += 1
+
+
+## Demi-largeur d'un ennemi : on touche les gros gardiens dès qu'on frappe leur bord.
+func _radius_of(enemy: Node) -> float:
+	var s = enemy.get("spacing")
+	return (s if s != null else 0.95) * 0.5
+
+
+## Traînée de la lame : un croissant lumineux qui balaie l'arc puis s'efface.
+func _slash_fx(origin: Vector3, dir: Vector3, reach: float, arc: float) -> void:
+	var key := snappedf(arc, 0.05)
+	if not _arc_meshes.has(key):
+		_arc_meshes[key] = _build_arc(arc)
+	# Deux traînées réutilisées à tour de rôle : en créer une à chaque coup
+	# coûtait ~25 ms (nouveau nœud et nouveau matériau).
+	if _slashes.is_empty():
+		for i in 2:
+			var mat := StandardMaterial3D.new()
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			mat.vertex_color_use_as_albedo = true
+			var s := MeshInstance3D.new()
+			s.material_override = mat
+			s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			s.top_level = true
+			s.visible = false
+			add_child(s)
+			_slashes.append(s)
+	var slash: MeshInstance3D = _slashes[_swing % _slashes.size()]
+	var mat: StandardMaterial3D = slash.material_override
+	if slash.has_meta("tween"):
+		(slash.get_meta("tween") as Tween).kill()
+	slash.mesh = _arc_meshes[key]
+	mat.albedo_color = Color(color.lerp(Color.WHITE, 0.4), 0.6)
+	slash.visible = true
+	slash.global_position = origin + Vector3.UP * 1.0
+	var yaw := atan2(-dir.x, -dir.z)
+	var sweep := 1.0 if _swing % 2 == 0 else -1.0
+	slash.rotation = Vector3(0.0, yaw - 0.35 * sweep, 0.0)
+	slash.scale = Vector3.ONE * reach * 0.8
+	var t := create_tween().set_parallel()
+	t.tween_property(slash, "rotation:y", yaw + 0.35 * sweep, 0.16)
+	t.tween_property(slash, "scale", Vector3.ONE * reach, 0.16).set_ease(Tween.EASE_OUT)
+	t.tween_property(mat, "albedo_color:a", 0.0, 0.24)
+	t.chain().tween_callback(slash.hide)
+	slash.set_meta("tween", t)
+
+
+## Croissant plat de rayon 1 centré sur -Z : bord extérieur vif, intérieur et
+## extrémités transparents.
+static func _build_arc(arc: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var steps := maxi(8, int(arc / 0.12))
+	for i in steps:
+		var rows := []
+		for k in [i, i + 1]:
+			var f: float = float(k) / steps
+			var a := -arc * 0.5 + arc * f
+			var fade := sin(f * PI) if arc < TAU - 0.01 else 1.0
+			rows.append([Vector3(sin(a), 0, -cos(a)), fade])
+		var o0: Vector3 = rows[0][0]
+		var o1: Vector3 = rows[1][0]
+		var c_out0 := Color(1, 1, 1, rows[0][1])
+		var c_out1 := Color(1, 1, 1, rows[1][1])
+		var c_in := Color(1, 1, 1, 0)
+		st.set_color(c_in); st.add_vertex(o0 * 0.55)
+		st.set_color(c_out0); st.add_vertex(o0)
+		st.set_color(c_out1); st.add_vertex(o1)
+		st.set_color(c_in); st.add_vertex(o0 * 0.55)
+		st.set_color(c_out1); st.add_vertex(o1)
+		st.set_color(c_in); st.add_vertex(o1 * 0.55)
+	return st.commit()
+
+
+func _find_nearest_enemies(count: int, max_range: float) -> Array:
+	var max_d := max_range * max_range
+	var from: Vector3 = global_position if is_magic() else get_parent().global_position
+	var in_range: Array = []
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		var d := from.distance_squared_to(enemy.global_position)
+		if d < max_d:
+			in_range.append([d, enemy])
+	in_range.sort_custom(func(a, b): return a[0] < b[0])
+	var result: Array = []
+	for i in mini(count, in_range.size()):
+		result.append(in_range[i][1])
+	return result
+
+
+## Dégâts d'un coup : doublés en cas de coup critique.
+func hit_damage() -> float:
+	var d := damage * damage_mult
+	return d * 2.0 if crit_chance > 0.0 and randf() < crit_chance else d
+
+
+## Armes magiques : tirées depuis l'orbe flottant.
+func is_magic() -> bool:
+	return style == "orb" or style == "soul"
+
+
+## Armes de corps à corps : coup en arc autour du joueur.
+func is_melee() -> bool:
+	return style == "sword" or style == "greatsword"
+
+
+func _shot_sound() -> void:
+	match style:
+		"orb":
+			Sound.play("magic")
+		"soul":
+			Sound.play("magic", 0.0, 0.7)
+		"crossbow":
+			Sound.play("bolt")
+		_:
+			Sound.play("throw")
