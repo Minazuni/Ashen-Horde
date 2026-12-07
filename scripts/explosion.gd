@@ -8,11 +8,15 @@ var color := Color(1.0, 0.5, 0.15)
 ## (la caméra n'est pas noyée dedans).
 var height_ratio := 1.0
 var opacity := 0.55
+## Vrai : l'effet est aussi montré aux alliés (explosions des compétences, bombes…).
+var networked := true
 
 var _mat: StandardMaterial3D
 
 
 func _ready() -> void:
+	if networked and Net.game:
+		Net.game.send_fx("boom", [global_position, color, radius, height_ratio, opacity])
 	Sound.play("explosion", -12.0 + clampf(radius, 1.0, 10.0) * 1.1, 1.25 - clampf(radius, 1.0, 10.0) * 0.04)
 	_mat = StandardMaterial3D.new()
 	_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

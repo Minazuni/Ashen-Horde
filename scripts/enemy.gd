@@ -1,4 +1,5 @@
 extends CharacterBody3D
+const Terrain := preload("res://scripts/terrain.gd")
 ## Ennemi de base : fonce vers le joueur et l'abîme au contact.
 
 signal died(enemy: Node3D)
@@ -17,6 +18,8 @@ const VARIANTS := {
 		"scale": 0.72, "move": "Running_B", "ref_speed": 5.5},
 	"warrior": {"scene": preload("res://assets/models/kaykit/skeletons/Skeleton_Warrior.glb"),
 		"scale": 0.8, "move": "Walking_D_Skeletons", "ref_speed": 2.6},
+	"mage": {"scene": preload("res://assets/models/kaykit/skeletons/Skeleton_Mage.glb"),
+		"scale": 0.74, "move": "Running_A", "ref_speed": 5.0},
 }
 ## Corps qui s'effondrent en même temps, au plus (au-delà : disparition immédiate).
 const MAX_DYING := 12
@@ -71,6 +74,26 @@ var hit_height := 1.2
 ## Ralentissement (équipements) : facteur de vitesse et durée restante.
 var slow_factor := 1.0
 var slow_time := 0.0
+## Multijoueur : numéro commun à toutes les machines. Chez un invité, l'ennemi est
+## une copie (`puppet`) qui suit la position envoyée par l'hôte ; ses coups reçus
+## partent chez l'hôte, seul juge de sa mort.
+## Type (enemy_spawner.gd, KINDS) et comportement : melee, ranged (tire de loin),
+## charger (fonce), exploder (explose au contact), blinker (se téléporte).
+var kind := "minion"
+var behavior := "melee"
+## Taille du modèle et teinte du corps (alpha 0 = aucune).
+var model_scale := 1.0
+var body_tint := Color(0, 0, 0, 0)
+var _beh_state := ""
+var _beh_time := 0.0
+var _beh_timer := randf_range(1.5, 3.5)
+var _beh_dir := Vector3.ZERO
+var _act_time := 0.0
+var net_id := 0
+var puppet := false
+var net_pos := Vector3.ZERO
+var net_yaw := 0.0
+var _retarget_timer := 0.0
 
 
 func _ready() -> void:
@@ -90,19 +113,35 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if not is_on_floor():
+	if puppet:
+		_puppet_physics(delta)
+		return
+	if Net.active:
+		_retarget_timer -= delta
+		if _retarget_timer <= 0.0:
+			_retarget_timer = 0.4
+			_target = nearest_hero(global_position)
+	if not _grounded:
 		velocity.y -= _gravity * delta
 	if spawn_time > 0.0:
 		# Sort de terre : immobile et inoffensif.
 		spawn_time -= delta
 		velocity.x = 0.0
 		velocity.z = 0.0
-		move_and_slide()
+		_slide()
 		if spawn_time <= 0.0 and _anim:
 			_anim.play(_move_anim, 0.2)
 			_anim.speed_scale = clampf(move_speed / _ref_speed, 0.6, 2.2)
 		return
 
+	_tick_act(delta)
+	if behavior != "melee" and is_instance_valid(_target) and _behave(delta):
+		_cooldown -= delta
+		_knock = _knock.move_toward(Vector3.ZERO, 30.0 * delta)
+		velocity.x += _knock.x
+		velocity.z += _knock.z
+		_slide()
+		return
 	_cooldown -= delta
 	if is_instance_valid(_target):
 		var to_target := _target.global_position - global_position
@@ -122,17 +161,20 @@ func _physics_process(delta: float) -> void:
 			velocity.z = dir.z * speed + _knock.z + push.z
 			rotation.y = atan2(-dir.x, -dir.z)
 		if distance < contact_range and _cooldown <= 0.0 and _within_height(_target) \
-				and _target.has_method("take_damage"):
+				and _target.is_in_group("player"):
 			_target.take_damage(contact_damage)
 			_cooldown = damage_cooldown
 
 	_knock = _knock.move_toward(Vector3.ZERO, 30.0 * delta)
-	move_and_slide()
+	_slide()
 
 
 ## `knockback` : poussée horizontale reçue (direction du coup x force).
 func take_damage(amount: float, knockback := Vector3.ZERO) -> void:
 	if health <= 0.0:
+		return
+	if puppet:
+		_puppet_hit(amount, knockback)
 		return
 	health -= amount
 	Sound.play("hit")
@@ -166,13 +208,13 @@ func _drop_gem() -> void:
 	else:
 		var gem := gem_scene.instantiate()
 		gem.value = xp_value
-		gem.position = Vector3(global_position.x, 0.0, global_position.z)
+		gem.position = Terrain.on_ground(global_position)
 		# Différé : on peut être en plein calcul physique (collision du projectile).
 		get_tree().current_scene.add_child.call_deferred(gem)
 	if randf() < pickup_chance:
 		var pickup := Pickup.new()
 		pickup.kind = Pickup.random_kind()
-		pickup.position = Vector3(global_position.x + 0.6, 0.0, global_position.z)
+		pickup.position = Terrain.on_ground(global_position + Vector3(0.6, 0.0, 0.0))
 		get_tree().current_scene.add_child.call_deferred(pickup)
 
 
@@ -209,11 +251,11 @@ func _end_flash() -> void:
 func _build_model() -> void:
 	var v: Dictionary = VARIANTS.get(variant, VARIANTS.minion)
 	var model: Node3D = v.scene.instantiate()
-	model.scale = Vector3.ONE * v.scale
+	model.scale = Vector3.ONE * v.scale * model_scale
 	model.rotation.y = PI
 	$Model.add_child(model)
 	var merged := merge_skinned(model, variant)
-	ModelStyle.apply(model, "undead")
+	ModelStyle.apply(model, "undead", {"tint": body_tint} if body_tint.a > 0.0 else {})
 	if merged and merged.mesh.get_surface_count() > 1:
 		merged.set_surface_override_material(1, ModelStyle.eye_material(eye_color))
 	for mi in model.find_children("*_Eyes", "MeshInstance3D", true, false):
@@ -228,7 +270,7 @@ func _build_model() -> void:
 		_anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 		# Non déterministe : ne réinitialise pas les pistes absentes (bien plus rapide).
 		_anim.deterministic = false
-		for n in [_move_anim, "Spawn_Ground_Skeletons", "Death_C_Skeletons"]:
+		for n in [_move_anim, "Spawn_Ground_Skeletons", "Death_C_Skeletons", "Spellcast_Shoot", "Taunt"]:
 			slim_animation(_anim, n)
 		for n in [_move_anim]:
 			_anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
@@ -353,3 +395,231 @@ static func _build_merged(parts: Array[MeshInstance3D]) -> ArrayMesh:
 func _within_height(target: Node3D) -> bool:
 	var dy := target.global_position.y - global_position.y
 	return dy < hit_height and dy > -hit_height
+
+
+# ---------- multijoueur ----------
+
+## Héros vivant le plus proche (joueur local ou allié), ou null.
+func nearest_hero(from: Vector3) -> Node3D:
+	var best: Node3D = null
+	var best_d := INF
+	for h in get_tree().get_nodes_in_group("heroes"):
+		if h.get("is_dead"):
+			continue
+		var d: float = from.distance_squared_to(h.global_position)
+		if d < best_d:
+			best_d = d
+			best = h
+	return best
+
+
+## Copie chez un invité : glisse vers la position de l'hôte et blesse le joueur
+## local à son contact (chaque joueur gère les coups qu'il reçoit).
+func _puppet_physics(delta: float) -> void:
+	_tick_act(delta)
+	# Téléportation (ou gros écart) : on saute directement à la position de l'hôte.
+	if global_position.distance_squared_to(net_pos) > 25.0:
+		global_position = net_pos
+		reset_physics_interpolation()
+	if spawn_time > 0.0:
+		spawn_time -= delta
+		if spawn_time <= 0.0 and _anim:
+			_anim.play(_move_anim, 0.2)
+			_anim.speed_scale = clampf(move_speed / _ref_speed, 0.6, 2.2)
+	var k := clampf(12.0 * delta, 0.0, 1.0)
+	global_position = global_position.lerp(net_pos, k)
+	rotation.y = lerp_angle(rotation.y, net_yaw, k)
+	_cooldown -= delta
+	if spawn_time > 0.0 or not is_instance_valid(_target) or _target.is_dead:
+		return
+	var to := _target.global_position - global_position
+	to.y = 0.0
+	if to.length() < contact_range and _cooldown <= 0.0 and _within_height(_target):
+		_target.take_damage(contact_damage)
+		_cooldown = damage_cooldown
+
+
+## Coup porté à une copie : effet immédiat ici, dégâts envoyés à l'hôte.
+func _puppet_hit(amount: float, knockback: Vector3) -> void:
+	health -= amount
+	Sound.play("hit")
+	_hit_feedback(amount, knockback)
+	if Net.game:
+		Net.game.queue_damage(net_id, amount, knockback)
+
+
+## L'hôte annonce sa mort : âmes et objets tombent ici aussi (butin propre à chacun).
+func remote_die() -> void:
+	if not is_inside_tree() or not is_in_group("enemies"):
+		return
+	health = 0.0
+	Sound.play("death")
+	_drop_gem()
+	died.emit(self)
+	_die()
+
+
+# ---------- comportements ----------
+
+const Hazards := preload("res://scripts/hazards.gd")
+
+
+## Joue une animation ponctuelle (tir, préparation), puis reprend la course.
+func act(anim_name: String, duration: float) -> void:
+	if _anim == null or not _anim.has_animation(anim_name) or spawn_time > 0.0:
+		return
+	_anim.play(anim_name, 0.08)
+	_anim.speed_scale = 1.5
+	_act_time = duration
+
+
+func _tick_act(delta: float) -> void:
+	if _act_time > 0.0:
+		_act_time -= delta
+		if _act_time <= 0.0 and _anim and health > 0.0:
+			_anim.play(_move_anim, 0.2)
+			_anim.speed_scale = clampf(move_speed / _ref_speed, 0.6, 2.2)
+
+
+## Vrai si le comportement décide du mouvement à cette image.
+func _behave(delta: float) -> bool:
+	var to := _target.global_position - global_position
+	to.y = 0.0
+	var dist := to.length()
+	var dir := to / dist if dist > 0.01 else Vector3.FORWARD
+	_beh_timer -= delta
+	match behavior:
+		"ranged":
+			return _ranged(delta, dist, dir)
+		"charger":
+			return _charger(delta, dist, dir)
+		"exploder":
+			return _exploder(delta, dist)
+		"blinker":
+			return _blinker(delta, dist)
+	return false
+
+
+func _stand(dir: Vector3) -> void:
+	velocity.x = 0.0
+	velocity.z = 0.0
+	if dir.length_squared() > 0.01:
+		rotation.y = atan2(-dir.x, -dir.z)
+
+
+## Mage : garde ses distances et lance un trait magique visé.
+func _ranged(delta: float, dist: float, dir: Vector3) -> bool:
+	if _beh_state == "cast":
+		_beh_time -= delta
+		_stand(dir)
+		if _beh_time <= 0.0:
+			_beh_state = ""
+		return true
+	if _beh_timer <= 0.0 and dist < 17.0:
+		_beh_timer = randf_range(2.6, 3.6)
+		_beh_state = "cast"
+		_beh_time = 0.5
+		_stand(dir)
+		act("Spellcast_Shoot", 0.6)
+		var from := global_position + Vector3.UP * 1.3 + dir * 0.6
+		var aim := _target.global_position + Vector3.UP * 0.9 - from
+		Hazards.bolt(get_tree(), from, aim, 11.0, contact_damage * 0.8, eye_color, 0.3, net_id)
+		return true
+	if dist < 7.0:
+		# Trop près : il recule en gardant l'œil sur sa cible.
+		velocity.x = -dir.x * move_speed * 0.7
+		velocity.z = -dir.z * move_speed * 0.7
+		rotation.y = atan2(-dir.x, -dir.z)
+		return true
+	return false
+
+
+## Chargeur : se fige un instant, puis fonce en ligne droite.
+func _charger(delta: float, dist: float, dir: Vector3) -> bool:
+	if _beh_state == "windup":
+		_beh_time -= delta
+		_stand(_beh_dir)
+		if _beh_time <= 0.0:
+			_beh_state = "dash"
+			_beh_time = 0.5
+		return true
+	if _beh_state == "dash":
+		_beh_time -= delta
+		velocity.x = _beh_dir.x * move_speed * 3.4
+		velocity.z = _beh_dir.z * move_speed * 3.4
+		if dist < contact_range + 0.4 and _cooldown <= 0.0 and _within_height(_target) \
+				and _target.is_in_group("player"):
+			_target.take_damage(contact_damage * 1.3)
+			_cooldown = damage_cooldown
+		if _beh_time <= 0.0:
+			_beh_state = ""
+			_beh_timer = randf_range(3.0, 4.5)
+		return true
+	if _beh_timer <= 0.0 and dist < 9.0 and dist > 2.5:
+		_beh_state = "windup"
+		_beh_time = 0.45
+		_beh_dir = dir
+		act("Taunt", 0.45)
+		return true
+	return false
+
+
+## Kamikaze : allume sa mèche près d'une cible, puis explose (cercle annoncé au sol).
+func _exploder(delta: float, dist: float) -> bool:
+	if _beh_state == "fuse":
+		_beh_time -= delta
+		_stand(Vector3.ZERO)
+		var model := get_node_or_null("Model")
+		if model:
+			model.scale = Vector3.ONE * (1.0 + 0.12 * sin(_beh_time * 40.0))
+		if _beh_time <= 0.0:
+			_beh_state = "done"
+			take_damage(health + 1.0)
+		return true
+	if dist < 2.4 and _beh_state == "":
+		_beh_state = "fuse"
+		_beh_time = 0.75
+		Hazards.zone(get_tree(), global_position, 3.2, 0.75, contact_damage * 2.2, Color(1.0, 0.45, 0.15))
+		return true
+	return false
+
+
+## Téléporteur : disparaît et resurgit à côté de sa cible, puis marque une pause.
+func _blinker(delta: float, dist: float) -> bool:
+	if _beh_state == "stun":
+		_beh_time -= delta
+		_stand((_target.global_position - global_position))
+		if _beh_time <= 0.0:
+			_beh_state = ""
+		return true
+	if _beh_timer <= 0.0 and dist > 6.0 and dist < 28.0:
+		_beh_timer = randf_range(4.5, 7.0)
+		Hazards.puff(get_tree(), global_position)
+		var side := Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU)
+		global_position = Terrain.on_ground(_target.global_position + side * 2.8, 0.3)
+		reset_physics_interpolation()
+		Hazards.puff(get_tree(), global_position)
+		_beh_state = "stun"
+		_beh_time = 0.5
+		return true
+	return false
+
+
+# ---------- relief ----------
+
+## Vrai quand l'ennemi est posé sur le sol (relief, voir terrain.gd).
+var _grounded := false
+
+
+## Déplacement : collisions avec le décor (move_and_slide), puis posé sur le relief
+## par le calcul de la hauteur du sol. Le sol n'est pas testé par la physique des
+## ennemis (couche 5) : avec la horde, c'était bien trop coûteux.
+func _slide() -> void:
+	move_and_slide()
+	var g := Terrain.height(global_position.x, global_position.z)
+	if global_position.y <= g + 0.3 and velocity.y <= 0.5:
+		global_position.y = g
+		velocity.y = 0.0
+		_grounded = true
+	else:
+		_grounded = false

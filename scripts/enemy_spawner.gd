@@ -1,9 +1,12 @@
 extends Node3D
+const Terrain := preload("res://scripts/terrain.gd")
 ## Fait apparaître des ennemis en cercle autour du joueur.
 ## Le rythme et la taille des vagues augmentent avec le temps ; la zone en cours
 ## multiplie la vie, la vitesse, les dégâts, le rythme et l'XP des ennemis.
 
 signal enemy_killed
+## Hôte en multijoueur : chaque ennemi créé est annoncé aux invités.
+signal enemy_spawned(enemy: Node3D)
 
 @export var enemy_scene: PackedScene
 @export var spawn_radius := 22.0
@@ -33,6 +36,26 @@ var damage_mult := 1.0
 var rate_scale := 1.0
 ## Couleur des yeux des morts-vivants (suit la zone).
 var eye_color := Color(1.0, 0.15, 0.05)
+## Teinte des os sur la carte en cours (transparente : aucune).
+var map_tint := Color(0, 0, 0, 0)
+## Ennemis de la carte en cours : [[type, poids], …] (voir KINDS et maps.gd).
+var roster: Array = [["minion", 60], ["rogue", 25], ["warrior", 15]]
+
+## Types d'ennemis. v : modèle (enemy.gd, VARIANTS) ; beh : comportement ;
+## hp, speed, dmg, xp : multiplicateurs ; scale : taille ; tint : teinte du corps ;
+## nh / hh : hauteur des chiffres de dégâts / de la zone de contact ; kb : part du recul subi.
+const KINDS := {
+	"minion": {"v": "minion"},
+	"rogue": {"v": "rogue", "speed": 1.3},
+	"warrior": {"v": "warrior", "hp": 2.5, "speed": 0.75, "dmg": 1.5, "xp": 3, "nh": 2.2, "hh": 1.4},
+	"drowned": {"v": "minion", "hp": 1.8, "speed": 0.85, "xp": 1.5, "tint": Color(0.55, 0.8, 0.78)},
+	"mage": {"v": "mage", "beh": "ranged", "hp": 1.4, "speed": 0.9, "xp": 2},
+	"charger": {"v": "rogue", "beh": "charger", "hp": 1.6, "speed": 1.05, "xp": 2, "tint": Color(1.0, 0.62, 0.55)},
+	"brute": {"v": "warrior", "hp": 5.0, "speed": 0.6, "dmg": 2.2, "xp": 6, "scale": 1.3, "nh": 2.8, "hh": 1.7, "kb": 0.4,
+		"tint": Color(0.75, 0.7, 0.65)},
+	"exploder": {"v": "minion", "beh": "exploder", "hp": 0.8, "speed": 1.5, "xp": 1, "scale": 0.85, "tint": Color(1.0, 0.6, 0.35)},
+	"blinker": {"v": "rogue", "beh": "blinker", "hp": 1.5, "xp": 2, "tint": Color(0.72, 0.62, 1.0)},
+}
 
 var _timer := 0.2
 var _recycle_timer := 1.0
@@ -51,6 +74,10 @@ func _ready() -> void:
 
 ## Applique les multiplicateurs d'une zone (voir zone_manager.gd).
 func set_zone(hp: float, speed: float, rate: float, xp: float, damage: float) -> void:
+	# Multijoueur : plus de monde et plus coriace pour chaque joueur en plus.
+	var extra := Net.player_count() - 1
+	hp *= 1.0 + 0.5 * extra
+	rate *= 1.0 + 0.35 * extra
 	hp_mult = hp
 	speed_mult = speed
 	rate_mult = rate
@@ -59,6 +86,8 @@ func set_zone(hp: float, speed: float, rate: float, xp: float, damage: float) ->
 
 
 func _physics_process(delta: float) -> void:
+	if Net.is_client():
+		return  # l'hôte fait apparaître les ennemis
 	_rebuild_grid()
 	elapsed += delta
 	_timer -= delta
@@ -74,14 +103,14 @@ func _physics_process(delta: float) -> void:
 		if get_tree().get_node_count_in_group("enemies") >= max_enemies:
 			break
 		var angle := randf() * TAU
-		spawn_at(_player.global_position + Vector3(cos(angle), 0.0, sin(angle)) * spawn_radius)
+		spawn_at(_spawn_center() + Vector3(cos(angle), 0.0, sin(angle)) * spawn_radius)
 
 
 ## Fait apparaître un ennemi à cet endroit (ramené dans l'arène).
-func spawn_at(pos: Vector3) -> Node3D:
+func spawn_at(pos: Vector3, kind := "") -> Node3D:
 	var enemy := enemy_scene.instantiate()
 	var bonus := floorf(elapsed / 45.0)
-	_roll_variant(enemy)
+	var xp_k := apply_kind(enemy, kind if kind != "" else _roll_kind())
 	enemy.eye_color = eye_color
 	# Les ennemis du début restent à 1 PV (tués d'un coup) : seule la vie gagnée avec
 	# le temps est augmentée par la compensation.
@@ -92,14 +121,15 @@ func spawn_at(pos: Vector3) -> Node3D:
 	# 4 fois sur 10) : le rythme des niveaux reste le même en moyenne.
 	# L'XP ne grossit plus avec le temps (seulement avec la zone) : on tue déjà de plus
 	# en plus d'ennemis, la montée de niveau s'emballait.
-	var xp: float = enemy.xp_value * xp_mult * density
+	var xp: float = enemy.xp_value * xp_k * xp_mult * density
 	enemy.xp_value = maxi(1, int(xp) + (1 if randf() < xp - int(xp) else 0))
 	pos.x = clampf(pos.x, -arena_half_size, arena_half_size)
 	pos.z = clampf(pos.z, -arena_half_size, arena_half_size)
-	pos.y = 1.0
+	pos.y = Terrain.height(pos.x, pos.z) + 1.0
 	add_child(enemy)
 	enemy.global_position = pos
 	enemy.died.connect(func(_e: Node3D) -> void: enemy_killed.emit())
+	enemy_spawned.emit(enemy)
 	return enemy
 
 
@@ -110,12 +140,15 @@ func _recycle_stragglers() -> void:
 	for enemy in get_tree().get_nodes_in_group("enemies"):
 		if enemy.is_in_group("bosses"):
 			continue
-		if enemy.global_position.distance_squared_to(_player.global_position) > max_d:
+		var near: Node3D = enemy.nearest_hero(enemy.global_position) if Net.active else _player
+		if near == null:
+			continue
+		if enemy.global_position.distance_squared_to(near.global_position) > max_d:
 			var angle := randf() * TAU
-			var pos := _player.global_position + Vector3(cos(angle), 0.0, sin(angle)) * spawn_radius
+			var pos := _spawn_center() + Vector3(cos(angle), 0.0, sin(angle)) * spawn_radius
 			pos.x = clampf(pos.x, -arena_half_size, arena_half_size)
 			pos.z = clampf(pos.z, -arena_half_size, arena_half_size)
-			pos.y = 1.0
+			pos.y = Terrain.height(pos.x, pos.z) + 1.0
 			enemy.global_position = pos
 			enemy.reset_physics_interpolation()
 
@@ -158,19 +191,71 @@ func separation(enemy: Node3D, radius: float) -> Vector3:
 	return push
 
 
-## Variété de la horde : sbires (le gros), voleurs rapides, guerriers coriaces.
-func _roll_variant(enemy: Node) -> void:
-	var r := randf()
-	if r < 0.12:
-		enemy.variant = "warrior"
-		enemy.max_health *= 2.5
-		enemy.move_speed *= 0.75
-		enemy.contact_damage *= 1.5
-		enemy.xp_value *= 3
-		enemy.number_height = 2.2
-		enemy.hit_height = 1.4
-	elif r < 0.34:
-		enemy.variant = "rogue"
-		enemy.move_speed *= 1.3
-	else:
-		enemy.variant = "minion"
+## Type tiré au sort parmi les ennemis de la carte, selon leurs poids.
+func _roll_kind() -> String:
+	var total := 0.0
+	for r in roster:
+		total += r[1]
+	var pick := randf() * total
+	for r in roster:
+		pick -= r[1]
+		if pick <= 0.0:
+			return r[0]
+	return roster[0][0]
+
+
+## Applique un type d'ennemi (modèle, comportement, statistiques, allure).
+## Renvoie le multiplicateur d'XP du type.
+func apply_kind(enemy: Node, kind: String) -> float:
+	var k: Dictionary = KINDS.get(kind, KINDS.minion)
+	enemy.kind = kind
+	enemy.variant = k.v
+	enemy.behavior = k.get("beh", "melee")
+	enemy.max_health *= k.get("hp", 1.0)
+	enemy.move_speed *= k.get("speed", 1.0)
+	enemy.contact_damage *= k.get("dmg", 1.0)
+	enemy.model_scale = k.get("scale", 1.0)
+	# Teinte du type, mêlée à celle de la carte (os givrés, calcinés, couverts de sable…).
+	var t: Color = k.get("tint", Color(0, 0, 0, 0))
+	if map_tint.a > 0.0:
+		t = map_tint if t.a <= 0.0 else Color(t.r * map_tint.r, t.g * map_tint.g, t.b * map_tint.b, 1.0)
+	enemy.body_tint = t
+	enemy.number_height = k.get("nh", enemy.number_height) * enemy.model_scale
+	enemy.hit_height = k.get("hh", enemy.hit_height) * enemy.model_scale
+	enemy.knockback_scale = k.get("kb", 1.0)
+	enemy.spacing *= enemy.model_scale
+	return k.get("xp", 1.0)
+
+
+# ---------- multijoueur ----------
+
+## Centre des vagues : le joueur, ou un héros vivant au hasard en multijoueur.
+func _spawn_center() -> Vector3:
+	if Net.active:
+		var alive := get_tree().get_nodes_in_group("heroes").filter(func(h): return not h.get("is_dead"))
+		if not alive.is_empty():
+			return alive[randi() % alive.size()].global_position
+	return _player.global_position
+
+
+## Invité : copie d'un ennemi annoncé par l'hôte (voir enemy.gd, `puppet`).
+func spawn_puppet(info: Dictionary) -> Node3D:
+	var enemy := enemy_scene.instantiate()
+	enemy.puppet = true
+	enemy.net_id = info.id
+	apply_kind(enemy, info.k)
+	enemy.eye_color = eye_color
+	enemy.max_health = info.hp
+	enemy.move_speed = info.s
+	enemy.contact_damage = info.d
+	enemy.xp_value = info.x
+	enemy.hit_height = info.h
+	enemy.number_height = info.n
+	enemy.net_pos = info.p
+	enemy.net_yaw = info.get("r", 0.0)
+	if not info.get("spawning", true):
+		enemy.spawn_time = 0.0
+	add_child(enemy)
+	enemy.global_position = info.p
+	enemy.died.connect(func(_e: Node3D) -> void: enemy_killed.emit())
+	return enemy

@@ -16,6 +16,12 @@ func _ready() -> void:
 	_add_action("skill_1", [KEY_E])
 	_add_action("skill_2", [KEY_R])
 	_add_action("equipment", [KEY_F])
+	# Attaque : clic gauche (maintenu = attaque continue).
+	if not InputMap.has_action("attack"):
+		InputMap.add_action("attack")
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		InputMap.action_add_event("attack", click)
 
 
 func _add_action(action: StringName, keys: Array) -> void:

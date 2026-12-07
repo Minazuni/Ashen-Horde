@@ -5,7 +5,7 @@ extends Node3D
 ## Styles (`style`, réglé par la classe) :
 ## - sword    : épée, coup circulaire autour du joueur. Un projectile de plus élargit
 ##              l'arc du coup, la perforation allonge la lame, la portée = allonge.
-## - orb      : braises magiques tirées par l'orbe flottant.
+## - orb      : braises magiques tirées du bout du bâton.
 ## - crossbow : carreaux d'arbalète rapides.
 ## - axe      : haches lancées qui tournoient.
 ## - knives   : couteaux de lancer.
@@ -56,6 +56,13 @@ var knockback_mult := 1.0
 var damage_mult := 1.0
 ## Bonus de cadence après une compétence (Ferveur).
 var cast_rate_mult := 1.0
+## Bout du bâton des magiciennes, d'où partent leurs projectiles.
+var muzzle: Node3D
+## Attaque manuelle : clic gauche = une attaque, bouton maintenu = attaques en continu,
+## dans la direction de la caméra (avec une petite aide à la visée). Faux : l'arme
+## attaque seule l'ennemi le plus proche (option de l'écran titre, tests automatiques).
+var manual := false
+var _queued := false
 
 var _timer := 0.0
 var _swing := 0
@@ -66,6 +73,9 @@ var _slashes: Array[MeshInstance3D] = []
 
 func _physics_process(delta: float) -> void:
 	_timer -= delta
+	if manual:
+		_manual_tick()
+		return
 	if _timer > 0.0:
 		return
 	if is_melee():
@@ -91,23 +101,38 @@ func _physics_process(delta: float) -> void:
 		_fire(aim.normalized())
 
 
-## Point de départ des projectiles : l'orbe pour la magie, la main sinon.
+## Point de départ des projectiles : le bout du bâton pour la magie, la main sinon.
 func _origin() -> Vector3:
 	if is_magic():
+		if is_instance_valid(muzzle):
+			return muzzle.global_position
 		return global_position
 	return get_parent().global_position + Vector3.UP * 1.15
 
 
 func _fire(direction: Vector3) -> void:
+	var origin := _origin()
+	_spawn_projectile(origin, direction, false)
+	if Net.game:
+		Net.game.send_fx("shot", [origin, direction, style])
+
+
+## Tir d'un allié rejoué chez soi : même image, aucun dégât.
+func fire_cosmetic(origin: Vector3, direction: Vector3) -> void:
+	_spawn_projectile(origin, direction, true)
+
+
+func _spawn_projectile(origin: Vector3, direction: Vector3, cosmetic: bool) -> void:
 	var cfg: Dictionary = STYLES.get(style, STYLES.orb)
 	var projectile := projectile_scene.instantiate()
 	projectile.direction = direction
-	projectile.damage = hit_damage()
+	projectile.damage = 0.0 if cosmetic else hit_damage()
+	projectile.cosmetic = cosmetic
 	projectile.pierce = pierce
 	projectile.speed = cfg.speed
 	projectile.knockback = cfg.get("knockback", projectile.knockback) * knockback_mult
 	projectile.homing = cfg.get("homing", 0.0)
-	projectile.position = _origin() + direction * 0.4
+	projectile.position = origin + direction * 0.4
 	if cfg.scene != "":
 		projectile.visual = _weapon_model(cfg.scene)
 		projectile.visual.scale = Vector3.ONE * cfg.scale
@@ -152,8 +177,14 @@ func _sword_physics() -> void:
 	to.y = 0.0
 	if to.length() > reach + _radius_of(target):
 		return
+	_swing_at(to.normalized() if to.length() > 0.01 else Vector3.FORWARD)
+
+
+## Coup d'épée en arc, centré sur `dir`.
+func _swing_at(dir: Vector3) -> void:
+	var reach := _sword_reach()
+	var origin: Vector3 = get_parent().global_position
 	_timer = fire_interval / (fire_rate_multiplier * skill_rate_mult * cast_rate_mult)
-	var dir := to.normalized() if to.length() > 0.01 else Vector3.FORWARD
 	var arc := minf(deg_to_rad(SWORD_ARC.get(style, 150.0) + 45.0 * (projectile_count - 1)), TAU)
 	var cos_half := cos(arc * 0.5)
 	for enemy in get_tree().get_nodes_in_group("enemies"):
@@ -167,6 +198,8 @@ func _sword_physics() -> void:
 			continue
 		enemy.take_damage(hit_damage(), n * (14.0 if style == "greatsword" else 9.0) * knockback_mult)
 	_slash_fx(origin, dir, reach, arc)
+	if Net.game:
+		Net.game.send_fx("slash", [origin, dir, reach, arc])
 	Sound.play("swing", 0.0, 0.75 if style == "greatsword" else 1.0)
 	var anims: Array = GREATSWORD_ANIMS if style == "greatsword" else SWORD_ANIMS
 	_gesture({"anim": anims[_swing % anims.size()], "anim_speed": 2.2 if style == "greatsword" else 2.6})
@@ -269,7 +302,7 @@ func hit_damage() -> float:
 	return d * 2.0 if crit_chance > 0.0 and randf() < crit_chance else d
 
 
-## Armes magiques : tirées depuis l'orbe flottant.
+## Armes magiques : tirées depuis le bout du bâton.
 func is_magic() -> bool:
 	return style == "orb" or style == "soul"
 
@@ -289,3 +322,67 @@ func _shot_sound() -> void:
 			Sound.play("bolt")
 		_:
 			Sound.play("throw")
+
+
+# ---------- attaque manuelle ----------
+
+func _manual_tick() -> void:
+	var player: Node = get_parent()
+	var ready: bool = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not player.is_dead \
+			and not player.get("frozen") and not get_tree().paused
+	if not ready:
+		_queued = false
+		return
+	# Un clic pendant la recharge n'est pas perdu : l'attaque part dès que possible.
+	if Input.is_action_just_pressed("attack"):
+		_queued = true
+	if _timer > 0.0 or not (_queued or Input.is_action_pressed("attack")):
+		return
+	_queued = false
+	var aim: Vector3 = Vector3.FORWARD.rotated(Vector3.UP, player.camera_yaw)
+	var reach: float = _sword_reach() + 1.5 if is_melee() else attack_range
+	var target := _assist_target(aim, reach)
+	var dir := aim
+	if target:
+		var to: Vector3 = target.global_position - player.global_position
+		to.y = 0.0
+		if to.length() > 0.05:
+			dir = to.normalized()
+	if player.has_method("face_direction"):
+		player.face_direction(dir)
+	if is_melee():
+		_swing_at(dir)
+		return
+	if projectile_scene == null:
+		return
+	_timer = fire_interval / (fire_rate_multiplier * skill_rate_mult * cast_rate_mult)
+	_gesture(STYLES.get(style, STYLES.orb))
+	_shot_sound()
+	var first := dir
+	if target:
+		first = (target.global_position + Vector3.UP * 0.7 - _origin()).normalized()
+	for i in projectile_count:
+		var side := 1.0 if i % 2 == 1 else -1.0
+		_fire(first.rotated(Vector3.UP, side * deg_to_rad(12.0) * ceilf(i / 2.0)))
+
+
+## Aide à la visée : l'ennemi le mieux placé dans un cône de 35° devant la caméra.
+func _assist_target(aim: Vector3, reach: float) -> Node3D:
+	var from: Vector3 = get_parent().global_position
+	var best: Node3D = null
+	var best_score := INF
+	var cos_cone := cos(deg_to_rad(35.0))
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		var d: Vector3 = enemy.global_position - from
+		d.y = 0.0
+		var dist := d.length()
+		if dist > reach or dist < 0.01:
+			continue
+		var c := d.dot(aim) / dist
+		if c < cos_cone:
+			continue
+		var score := dist * (2.0 - c)
+		if score < best_score:
+			best_score = score
+			best = enemy
+	return best

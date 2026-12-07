@@ -278,3 +278,136 @@ static func for_weapon(option: Dictionary, style: String) -> Dictionary:
 	o.name = SWORD_TEXT[option.id][0]
 	o.desc = SWORD_TEXT[option.id][1] % _format(option.amount, kind)
 	return o
+
+
+# ---------- présentation (menu de montée de niveau) ----------
+
+## Famille d'une amélioration : nom affiché, couleur et icône du menu.
+const CATEGORIES := {
+	"weapon": {"name": "Arme", "color": Color(0.95, 0.55, 0.35)},
+	"survival": {"name": "Survie", "color": Color(0.9, 0.3, 0.3)},
+	"mobility": {"name": "Mobilité", "color": Color(0.5, 0.85, 0.55)},
+	"utility": {"name": "Fortune", "color": Color(0.85, 0.75, 0.4)},
+	"skill": {"name": "Compétences", "color": Color(0.7, 0.55, 1.0)},
+	"diamond": {"name": "Bénédiction unique", "color": Color(0.55, 0.95, 1.0)},
+}
+const CATEGORY_OF := {
+	"damage": "weapon", "fire_rate": "weapon", "multishot": "weapon", "pierce": "weapon",
+	"range": "weapon", "crit": "weapon", "knockback": "weapon",
+	"max_health": "survival", "regen": "survival", "armor": "survival", "leech": "survival",
+	"speed": "mobility", "jump": "mobility", "dash_distance": "mobility", "dash_charges": "mobility",
+	"magnet": "utility", "xp_gain": "utility", "reroll": "utility",
+	"cooldown": "skill", "skill_power": "skill", "skill_area": "skill", "skill_echo": "skill",
+	"skill_heal": "skill", "skill_haste": "skill", "skill_flow": "skill",
+}
+
+
+static func category(id: String) -> String:
+	if id.begins_with("d_"):
+		return "diamond"
+	return CATEGORY_OF.get(id, "utility")
+
+
+static func base_def(id: String) -> Dictionary:
+	for u in LIST:
+		if u.id == id:
+			return u
+	return {}
+
+
+## Valeur de l'amélioration à chaque rareté, ex. « Bronze 15 % · Argent 22,5 % · Or 30 % ».
+static func rarity_values(id: String) -> Array:
+	var u := base_def(id)
+	var out := []
+	if u.is_empty():
+		return out
+	for r in RARITIES:
+		out.append({"name": r.name, "id": r.id, "color": r.color, "text": _format(make(u, r).amount, u.kind)})
+	return out
+
+
+static func _n(x: float, decimals := 1) -> String:
+	if is_equal_approx(x, roundf(x)):
+		return "%d" % roundi(x)
+	return (("%." + str(decimals) + "f") % x).replace(".", ",")
+
+
+## Effet concret sur le personnage : {"label", "before", "after"} ({} si rien à montrer).
+static func preview(option: Dictionary, player: Node, weapon: Node, main: Node = null) -> Dictionary:
+	if player == null or weapon == null:
+		return {}
+	var a: float = option.amount
+	var skills := player.get_node_or_null("Skills")
+	var melee: bool = weapon.has_method("is_melee") and weapon.is_melee()
+	match option.id:
+		"damage":
+			return {"label": "Dégâts", "before": _n(weapon.damage), "after": _n(weapon.damage + a)}
+		"fire_rate":
+			var fi: float = weapon.fire_interval
+			return {"label": "Coups par seconde" if melee else "Tirs par seconde",
+				"before": _n(1.0 / fi, 2), "after": _n(1.0 / maxf(fi * (1.0 - a / 100.0), 0.06), 2)}
+		"multishot":
+			if melee:
+				var arc0: float = preload("res://scripts/auto_weapon.gd").SWORD_ARC.get(weapon.style, 150.0) + 45.0 * (weapon.projectile_count - 1)
+				return {"label": "Arc du coup", "before": "%d°" % mini(int(arc0), 360),
+					"after": "%d°" % mini(int(arc0 + 45.0 * a), 360)}
+			return {"label": "Projectiles", "before": str(weapon.projectile_count), "after": str(weapon.projectile_count + int(a))}
+		"pierce":
+			if melee:
+				return {"label": "Allonge de la lame", "before": _n(weapon._sword_reach()) + " m",
+					"after": _n(weapon.attack_range * (1.0 + 0.15 * (weapon.pierce + int(a)))) + " m"}
+			return {"label": "Ennemis traversés", "before": str(weapon.pierce), "after": str(weapon.pierce + int(a))}
+		"range":
+			return {"label": "Portée", "before": _n(weapon.attack_range) + " m", "after": _n(weapon.attack_range * (1.0 + a / 100.0)) + " m"}
+		"speed":
+			return {"label": "Vitesse", "before": _n(player.move_speed) + " m/s", "after": _n(player.move_speed * (1.0 + a / 100.0)) + " m/s"}
+		"max_health":
+			return {"label": "PV max", "before": _n(player.max_health), "after": _n(player.max_health + a)}
+		"regen":
+			var r0: float = player.health_regen
+			return {"label": "Régénération", "before": _n(r0) + " PV/s", "after": _n(r0 + a) + " PV/s"}
+		"magnet":
+			return {"label": "Rayon de ramassage", "before": _n(player.pickup_radius) + " m", "after": _n(player.pickup_radius * (1.0 + a / 100.0)) + " m"}
+		"jump":
+			return {"label": "Impulsion de saut", "before": _n(player.jump_velocity), "after": _n(player.jump_velocity * (1.0 + a / 100.0))}
+		"dash_distance":
+			return {"label": "Distance de dash", "before": _n(player.dash_distance) + " m", "after": _n(player.dash_distance * (1.0 + a / 100.0)) + " m"}
+		"dash_charges":
+			return {"label": "Dashs d'affilée", "before": str(player.dash_charges), "after": str(player.dash_charges + int(a))}
+		"cooldown":
+			if skills and not skills.skills.is_empty():
+				var c0: float = skills.max_cooldown(0)
+				return {"label": "Recharge de %s" % skills.skills[0].name, "before": _n(c0) + " s", "after": _n(c0 * (1.0 - a / 100.0)) + " s"}
+		"crit":
+			return {"label": "Chance de critique", "before": _n(weapon.crit_chance * 100.0) + " %", "after": _n((weapon.crit_chance + a / 100.0) * 100.0) + " %"}
+		"armor":
+			return {"label": "Dégâts subis", "before": _n(player.armor_mult * 100.0) + " %", "after": _n(player.armor_mult * (1.0 - a / 100.0) * 100.0) + " %"}
+		"xp_gain":
+			return {"label": "Expérience gagnée", "before": _n(player.xp_mult * 100.0) + " %", "after": _n((player.xp_mult + a / 100.0) * 100.0) + " %"}
+		"skill_power":
+			if skills:
+				return {"label": "Dégâts des compétences", "before": _n(skills.power_mult * 100.0) + " %", "after": _n((skills.power_mult + a / 100.0) * 100.0) + " %"}
+		"leech":
+			if main:
+				return {"label": "PV par ennemi abattu", "before": _n(main.heal_per_kill), "after": _n(main.heal_per_kill + a)}
+		"knockback":
+			return {"label": "Recul", "before": _n(weapon.knockback_mult * 100.0) + " %", "after": _n(weapon.knockback_mult * (1.0 + a / 100.0) * 100.0) + " %"}
+		"reroll":
+			if main:
+				return {"label": "Relances", "before": str(main.rerolls), "after": str(main.rerolls + int(a))}
+		"skill_area":
+			if skills:
+				return {"label": "Zone des compétences", "before": _n(skills.area_mult * 100.0) + " %", "after": _n((skills.area_mult + a / 100.0) * 100.0) + " %"}
+		"skill_echo":
+			if skills:
+				return {"label": "Chance d'écho", "before": _n(skills.echo_chance * 100.0) + " %", "after": _n((skills.echo_chance + a / 100.0) * 100.0) + " %"}
+		"skill_heal":
+			if skills:
+				return {"label": "Soin par compétence", "before": _n(skills.heal_on_cast) + " PV", "after": _n(skills.heal_on_cast + a) + " PV"}
+		"skill_haste":
+			if skills:
+				return {"label": "Cadence après compétence", "before": ("+" if skills.haste_on_cast > 0.0 else "") + _n(skills.haste_on_cast * 100.0) + " %", "after": "+" + _n((skills.haste_on_cast + a / 100.0) * 100.0) + " %"}
+		"skill_flow":
+			if skills:
+				return {"label": "Recharge par victime", "before": ("-" if skills.flow_per_kill > 0.0 else "") + _n(skills.flow_per_kill) + " s", "after": "-" + _n(skills.flow_per_kill + a) + " s"}
+	return {}

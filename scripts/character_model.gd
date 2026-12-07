@@ -82,6 +82,8 @@ func snapshot(material: Material) -> Node3D:
 ## Os du haut du corps : une attaque ne touche qu'eux, les jambes continuent de courir.
 const UPPER_BONES := ["spine", "chest", "upperarm", "lowerarm", "hand", "wrist", "head"]
 var _upper: AnimationPlayer
+## Vrai pour le héros local : ses gestes sont rejoués chez les alliés.
+var broadcast := false
 
 
 ## Joue `name` sur le haut du corps seulement (coup d'épée, tir, lancer), par-dessus
@@ -114,3 +116,5 @@ func upper_action(name: String, speed := 1.0) -> void:
 	_upper.stop()
 	_upper.speed_scale = speed
 	_upper.play(name)
+	if broadcast and Net.game:
+		Net.game.send_fx("gesture", [name, speed])

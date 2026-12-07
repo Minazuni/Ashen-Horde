@@ -21,7 +21,7 @@ Le **grimoire des bénédictions** (bouton de l'écran titre, ou « Bénédictio
 menu pause) récapitule toutes les améliorations : valeur selon la rareté, rang maximum,
 et en partie le rang déjà obtenu ; puis les bénédictions de diamant.
 
-Style : dark fantasy gothique original. Un chevalier et son orbe de braise, dans un cimetière en ruines
+Style : dark fantasy gothique original. Des héros maudits, dans un cimetière en ruines
 noyé de brouillard, éclairé par la lune et des braseros. Tout le décor est généré par le code (aucune image).
 
 ## Prérequis
@@ -58,6 +58,7 @@ Pour ouvrir le projet dans l'**éditeur** Godot (et y lancer le jeu avec **F5**)
 | Action | Touches |
 |---|---|
 | Se déplacer | ZQSD (AZERTY) / WASD (QWERTY) ou flèches |
+| Attaquer | Clic gauche (maintenir pour attaquer en continu) ; visée assistée vers l'ennemi devant la caméra |
 | Sauter | Espace |
 | Dash (invulnérable pendant le dash) | Q en QWERTY / A en AZERTY (même touche physique), ou Maj |
 | Compétences de classe | E et R |
@@ -65,6 +66,7 @@ Pour ouvrir le projet dans l'**éditeur** Godot (et y lancer le jeu avec **F5**)
 | Tourner la caméra | Souris |
 | Pause (reprendre ou retour au menu) | Échap |
 | Changer la qualité graphique | bouton « Graphismes » de l'écran titre |
+| Attaque automatique / manuelle | bouton « Attaque » de l'écran titre |
 | Choisir une amélioration | Clic, ou touches 1, 2, 3 (T pour relancer) |
 | Recommencer après une défaite | R |
 | Revenir au menu après une défaite | Échap |
@@ -116,7 +118,7 @@ Pour en ajouter un : une entrée dans `ITEMS` de `scripts/equipment.gd`, un déf
 | --- | --- | --- |
 | Chevalier des cendres | Épée | Coup en arc de 150° autour de lui (allonge 3,4 m) ; plus de magie |
 | Rôdeuse des tombes | Arbalète | Carreaux très rapides |
-| Pyromancienne | Braises | Seule classe magique : orbe flottant, 3 braises par tir |
+| Pyromancienne | Braises | Magicienne : 3 braises par tir, lancées du bout de son bâton |
 | Gardien de fer | Haches lancées | Elles tournoient et transpercent |
 | Spectre | Couteaux de lancer | Ils traversent plusieurs ennemis |
 | Revenant | Espadon | Épée à deux mains : arc de 230°, lent, gros dégâts et recul |
@@ -191,6 +193,63 @@ Améliorations de diamant :
 
 Réglages dans `scripts/upgrades.gd`.
 
+**Écran de montée de niveau** (`scripts/levelup_menu.gd`) : chaque carte affiche
+la rareté tirée, un emblème de famille (arme, survie, mobilité, fortune, compétence,
+diamant), le rang actuel avec ses pastilles, la description, l'effet chiffré
+« avant → après » sur ton personnage, et la valeur de chaque rareté.
+Animations : titre et rayons de lumière à l'ouverture, cartes distribuées une à une,
+carte soulevée au survol, reflet sur les cartes Argent/Or/Diamant, étincelles et halo
+pulsant sur Or et Diamant, cartes retournées à la relance, carte choisie qui s'envole.
+
+## Multijoueur (coopération en ligne)
+
+De 2 à 4 joueurs, dans la même partie. Écran titre → **Multijoueur** :
+
+1. Chacun choisit son **pseudo**.
+2. Un joueur clique **Héberger une partie**. Le jeu essaie d'ouvrir le port tout seul
+   (UPnP) et affiche les adresses à partager ; **Copier mon adresse** la met dans le
+   presse-papiers.
+3. Les amis collent cette adresse dans **Rejoindre** (`adresse` ou `adresse:port`).
+4. Dans le salon, chacun peut **Changer de classe**, puis l'hôte **Lance la partie**.
+
+Si l'ouverture automatique échoue (box sans UPnP, réseau d'école…), deux solutions :
+- ouvrir le port **24680 en UDP** sur la box de l'hôte (redirection vers son PC) ;
+- ou, plus simple, installer tous un **VPN de jeu gratuit** (Radmin VPN, ZeroTier ou
+  Tailscale), rejoindre le même réseau, et utiliser l'adresse VPN de l'hôte
+  (Radmin VPN : `26.x.x.x`, Tailscale : `100.x.x.x`).
+
+Au premier « Héberger », Windows demande d'autoriser Godot dans le pare-feu : accepte
+(réseaux privés **et** publics si tu joues via un VPN).
+
+Chaque ami doit avoir le jeu, dans la même version. Le plus simple : lui envoyer
+`builds/Ashen Horde.zip` (un seul `Ashen Horde.exe` + une notice, sans Godot). Pour le
+refaire après une modification :
+
+```powershell
+& "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.7.2-stable_win64_console.exe" --headless --path . --export-release Windows "builds/Ashen Horde/Ashen Horde.exe"
+Compress-Archive -Path "builds/Ashen Horde" -DestinationPath "builds/Ashen Horde.zip" -Force
+```
+
+Il faut les modèles d'export de Godot 4.7.2 (déjà installés sur ce PC). Le dossier
+`builds/` n'est pas envoyé sur GitHub.
+
+En partie :
+- **l'hôte fait vivre le monde** (ennemis, gardiens, zones) ; plus il y a de joueurs,
+  plus la horde est dense et coriace (+50 % de PV et +35 % d'apparitions par joueur en
+  plus, gardien +60 % de PV) ;
+- **butin propre à chacun** : âmes, objets, montées de niveau et bénédictions sont
+  personnels. Le jeu **ne se met plus en pause** : pendant un choix de bénédiction ou le
+  menu pause, ton héros est immobile et intouchable ;
+- tu vois tes alliés (nom, niveau, PV au-dessus de leur tête et liste en haut à gauche),
+  leurs tirs, coups d'épée, gestes et explosions ;
+- **à terre** : un joueur qui tombe attend qu'un allié reste 3 s près de lui pour le
+  relever (50 % des PV). Passer un portail relève aussi tout le monde. La partie se
+  termine quand **tout le groupe** est à terre ; l'hôte peut alors relancer pour tous ;
+- n'importe quel joueur qui entre dans le portail fait passer tout le groupe.
+
+Le code : `scripts/autoload/net.gd` (connexion, salon, UPnP, messages réseau),
+`scripts/net_game.gd` (synchronisation en partie), `scripts/remote_player.gd` (alliés).
+
 ## Dash
 
 Le dash propulse de 5 m dans la direction du déplacement (ou droit devant), en 0,18 s.
@@ -208,25 +267,66 @@ de niveau le renforcent : **Élan** (+30 % de distance, 4 fois) et **Second souf
 - Les ennemis touchés reculent, clignotent en blanc et affichent les dégâts.
 - Compteur de **série** en haut à droite : ennemis abattus à moins de 2,5 s d'intervalle.
 
-## Zones et gardiens
+## Cartes, ennemis et gardiens
 
 Les ennemis ont 1 PV au départ : un tir les abat. Leur vie augmente de 1 toutes les 45 s,
 puis est multipliée par la zone.
 
-Chaque zone dure 2 min. Ensuite son **gardien** s'éveille : il charge en ligne droite
-après un court tremblement et invoque des morts-vivants. Vaincu, il lâche beaucoup d'âmes,
-un cœur, deux objets au hasard, et ouvre un **portail**. En y entrant, on passe à la zone
-suivante : les âmes restées au sol sont recueillies, on récupère 30 % de ses PV, et les
-ennemis deviennent plus résistants, plus rapides, plus nombreux, mais rapportent plus d'XP.
+Il y a **6 cartes**, visitées dans un **ordre tiré au sort** à chaque partie (en multijoueur,
+l'hôte tire l'ordre et l'envoie aux invités). Chaque carte est un **biome** à part : relief, sol,
+météo, lumière, décor, ennemis (et la teinte de leurs os) et gardien. Chaque zone dure 2 min ; ensuite le **gardien** s'éveille et
+enchaîne les attaques de son pattern. Vaincu, il lâche beaucoup d'âmes, un cœur, deux
+objets au hasard, et ouvre un **portail**. En y entrant, on passe à la carte suivante :
+les âmes restées au sol sont recueillies et on récupère 30 % de ses PV.
 
-| Zone | Gardien | Vie | Vitesse | Rythme | XP | Dégâts |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1. Cimetière des cendres | Le Fossoyeur | x1 | x1 | x1 | x1 | x1 |
-| 2. Crypte noyée | La Noyée | x1,8 | x1,1 | x1,2 | x1,6 | x1,2 |
-| 3. Bastion écarlate | Le Bourreau | x3 | x1,2 | x1,4 | x2,4 | x1,45 |
-| 4. L'Abîme | L'Innommé | x4,5 | x1,3 | x1,6 | x3,5 | x1,7 |
+| Carte | Ennemis | Gardien et pattern |
+| --- | --- | --- |
+| Cimetière des cendres | serviteurs, rôdeurs, guerriers | **Le Fossoyeur** : charge, onde au sol autour de lui, invoque des serviteurs |
+| Crypte noyée | noyés, mages, rôdeurs, guerriers | **La Noyée** : garde ses distances, spirales de projectiles, disparaît et resurgit, salves visées |
+| Bastion écarlate | serviteurs, chargeurs, guerriers, brutes | **Le Bourreau** : pluie de lames sous tes pieds, charge, onde au sol |
+| L'Abîme | serviteurs, spectres (téléportation), exploseurs, rôdeurs | **L'Innommé** : surgit dans ton dos, éventails de lames, charge |
+| Ossuaire des dunes | serviteurs, brutes, rôdeurs, exploseurs | **Le Roi-Charnier** : lignes d'os qui jaillissent du sol jusqu'à toi, charge, onde au sol |
+| Col enneigé | serviteurs, mages, chargeurs, brutes, exploseurs | **La Reine-Liche** : salves de glace, pics gelés autour de toi, nova géante, spirales |
 
-Après la zone 4, le cycle recommence en plus dur (vie x2, XP x1,5 par cycle).
+| Biome | Relief | Sol | Météo | Décor propre |
+| --- | --- | --- | --- | --- |
+| Cimetière des cendres | collines douces | dalles et terre, flaques | cendres | tombes, carrés clôturés, arbres morts |
+| Crypte noyée | presque plat | dalles inondées, mousse luisante | lueurs turquoise | cryptes, cercueils, cristaux turquoise |
+| Bastion écarlate | escarpé | basalte, coulées de lave | braises | braseros, arches, rochers noirs |
+| L'Abîme | crêtes acérées | roche sombre, veines violettes | spores | cristaux flottants qui tournent |
+| Ossuaire des dunes | grandes dunes | sable ridé | poussière soufflée | os de créatures géantes |
+| Col enneigé | hautes collines | neige, flaques gelées | neige | pins et rochers enneigés, cristaux de glace |
+
+Le relief vient d'une seule fonction de hauteur (`scripts/terrain.gd`) : le sol, ses
+collisions, le décor, les apparitions, les cercles au sol et les projectiles (qui suivent
+les collines) l'utilisent tous. Le point de départ reste plat et des montagnes ferment
+l'horizon. Le joueur touche le sol par la physique ; les ennemis s'y posent par le calcul
+de la hauteur (bien moins coûteux pour une horde de 65).
+
+Types d'ennemis (`KINDS` dans `scripts/enemy_spawner.gd`) :
+
+- **mage** : tire un projectile lumineux de loin et recule si on l'approche ;
+- **chargeur** : se fige un instant, puis fonce en ligne droite ;
+- **exploseur** : s'arrête près de toi et un cercle s'affiche au sol : sors-en avant l'explosion ;
+- **spectre** : disparaît dans un nuage et réapparaît à côté de toi ;
+- **brute** : plus grosse, plus résistante, presque insensible au recul ;
+- **noyé**, **rôdeur**, **guerrier**, **serviteur** : corps à corps.
+
+Les dangers (projectiles et cercles au sol, `scripts/hazards.gd`) sont légers : pas de
+lumière ni de physique, 45 projectiles au plus en même temps.
+
+La difficulté dépend du rang de la zone, quelle que soit la carte :
+
+| Zone | Vie | Vitesse | Rythme | XP | Dégâts |
+| --- | --- | --- | --- | --- | --- |
+| 1 | x1 | x1 | x1 | x1 | x1 |
+| 2 | x1,8 | x1,1 | x1,2 | x1,6 | x1,2 |
+| 3 | x3 | x1,2 | x1,4 | x2,4 | x1,45 |
+| 4 | x4,5 | x1,3 | x1,6 | x3,5 | x1,7 |
+| 5 | x6,5 | x1,38 | x1,8 | x4,8 | x2 |
+| 6 | x9 | x1,45 | x2 | x6,5 | x2,3 |
+
+Après la zone 6, le cycle des cartes recommence en plus dur (vie x2, XP x1,5 par cycle).
 
 ## Objets à ramasser
 
@@ -260,23 +360,31 @@ scripts/
   autoload/input_setup.gd  déclare les actions clavier (touches physiques)
   autoload/game_data.gd    classes, défis et sauvegarde de la progression
   autoload/sound.gd        effets sonores et musiques (fondus, volumes, anti-saturation)
+  autoload/net.gd          multijoueur : connexion ENet, salon, UPnP, messages réseau
+  net_game.gd          multijoueur en partie : ennemis de l'hôte, alliés, relève
+  remote_player.gd     allié affiché (modèle, nom, PV, tirs rejoués)
   title.gd             écran titre et menus
   ui_style.gd          couleurs et éléments d'interface communs
   main.gd              relie le tout, compte le temps et les ennemis vaincus
   player.gd            déplacement relatif à la caméra, saut, points de vie
   camera_rig.gd        caméra 3e personne qui suit le joueur
-  enemy.gd             poursuite du joueur, dégâts au contact
-  enemy_spawner.gd     apparition en cercle, vagues qui grossissent avec le temps
+  enemy.gd             poursuite du joueur, dégâts au contact, comportements (tir, charge, explosion, téléportation)
+  enemy_spawner.gd     apparition en cercle, vagues qui grossissent avec le temps, types d'ennemis (KINDS)
   auto_weapon.gd       arme de la classe : épée, espadon, braises, âmes, arbalète, haches ou couteaux
   projectile.gd        projectile en ligne droite : braise ou modèle 3D (carreau, hache, couteau)
   xp_gem.gd            âme attirée vers le joueur
   zone_manager.gd      zones, réveil du gardien, portail et passage à la zone suivante
-  boss.gd              gardien de zone : charge et invoque des serviteurs
+  boss.gd              gardien de carte : enchaîne les attaques de son pattern (charge, onde, spirale, salve, lames, nova…)
+  maps.gd              les 6 cartes (biomes) : ambiance, relief, sol, météo, décor, ennemis, gardien ; difficulté par zone (STAGES)
+  terrain.gd           relief du sol : une fonction de hauteur partagée (sol, collisions, décor, jeu)
+  weather.gd           météo du biome : cendres, neige, braises, lueurs, spores, poussière (particules GPU)
+  hazards.gd           dangers légers : projectiles ennemis, cercles au sol qui explosent, nuages
   portal.gd            portail laissé par un gardien vaincu
   pickup.gd            objets ramassables : cœur, aimant, bombe, bottes, arc
   explosion.gd         effet d'explosion (bombe, apparition d'un gardien)
-  arena.gd             applique la qualité graphique (Basse, Moyenne, Haute, Ultra)
-  ruins.gd             génère le décor : colonnes, tombes, arbres morts, braseros, herbes, gravats, murs
+  arena.gd             qualité graphique, sol en relief (maillage et collisions en tuiles), ambiance du biome
+  ruins.gd             génère le décor : colonnes, tombes, arbres morts, braseros, herbes, gravats, murs,
+                       pins, rochers, cristaux, os géants (selon le biome)
   one_shot_fx.gd       effet de particules qui se supprime après avoir joué
   skills.gd            compétences actives des classes (E et R, deux variantes chacune)
   equipment.gd         équipement rechargeable (F)
@@ -320,6 +428,28 @@ juste après un coup ou un tir :
 & "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.7.2-stable_win64_console.exe" --path . res://scenes/main.tscn -- --weapons
 ```
 
+### Test des cartes
+
+Charge les 6 cartes l'une après l'autre avec un exemplaire de chacun de leurs ennemis
+(capture `map_<carte>.png`), puis le gardien lance chaque attaque de son pattern
+(captures `boss_<carte>_<attaque>.png`, lignes `MAPS …` avec le nombre de projectiles) ;
+chaque carte vérifie aussi que le joueur posé sur une colline retombe bien sur le relief :
+
+```powershell
+& "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.7.2-stable_win64_console.exe" --path . res://scenes/main.tscn -- --maps
+```
+
+### Test multijoueur
+
+Deux fenêtres sur le même PC : l'une héberge, l'autre rejoint `127.0.0.1`. Le test vérifie
+les ennemis partagés, le gardien achevé par l'invité, le portail commun, la relève d'un
+allié et la fin de partie (lignes `MP …`, captures `mp_host.png` et `mp_client.png`) :
+
+```powershell
+$godot = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.7.2-stable_win64_console.exe"
+Start-Process $godot "--path . -- --mp-host"; Start-Process $godot "--path . -- --mp-join"
+```
+
 ### Test de charge
 
 Ennemis au plafond pendant 10 s, avec les FPS toutes les 2 s :
@@ -327,6 +457,10 @@ Ennemis au plafond pendant 10 s, avec les FPS toutes les 2 s :
 ```powershell
 & "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.7.2-stable_win64_console.exe" --path . res://scenes/main.tscn -- --stress
 ```
+
+Options de test (après `--`, combinables) : `--map=<id>` force la première carte
+(`cemetery`, `crypt`, `bastion`, `abyss`, `ossuary`, `snow`) et `--quality=<0 à 3>` force la
+qualité graphique sans toucher la sauvegarde. Exemple : `-- --stress --map=snow --quality=2`.
 
 ## Performances
 
@@ -356,7 +490,7 @@ rugissement du gardien…) et 3 musiques en boucle dans `assets/audio/` : **menu
 (nappe sombre et cloches), **combat** (batterie, basse, motif de cloches) et **gardien**
 (tambours martelés, chœur). La musique passe en fondu au réveil et à la chute d'un
 gardien, et baisse à la défaite. Volumes « Musique » et « Effets » sur l'écran titre
-(paliers de 25 %, sauvegardés).
+(curseurs de 0 à 100 %, au pour cent près, sauvegardés).
 
 Pour régénérer après avoir modifié les partitions ou les sons :
 

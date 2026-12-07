@@ -49,6 +49,11 @@ var revives := 0
 signal revived
 var _xp_frac := 0.0
 var is_dead := false
+## Multijoueur : immobile le temps d'un menu (le monde, lui, continue).
+var frozen := false
+## Orientation imposée par une attaque (le héros se tourne vers sa cible un instant).
+var _face_yaw := 0.0
+var _face_time := 0.0
 var level := 1
 var xp := 0
 var xp_to_next := xp_needed_for(1)
@@ -74,7 +79,12 @@ const MODEL_SCALE := 0.78
 
 
 func _ready() -> void:
+	# Relief : reste collé au sol en descendant une pente, grimpe les côtes raides.
+	floor_snap_length = 0.6
+	floor_max_angle = deg_to_rad(52.0)
 	add_to_group("player")
+	add_to_group("heroes")
+	_model.broadcast = true
 	health = max_health
 	dash_left = dash_charges
 
@@ -90,10 +100,12 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		# On retombe plus vite qu'on ne monte : saut plus vif.
 		velocity.y -= _gravity * delta * (1.7 if velocity.y < 0.0 else 1.15)
-	if Input.is_action_just_pressed("jump") and is_on_floor():
+	if Input.is_action_just_pressed("jump") and is_on_floor() and not frozen:
 		velocity.y = jump_velocity
 
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if frozen:
+		input = Vector2.ZERO
 	var direction := Vector3(input.x, 0.0, input.y).rotated(Vector3.UP, camera_yaw)
 	_update_dash(delta, direction)
 	if _dash_time > 0.0:
@@ -107,7 +119,10 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
-	if direction.length_squared() > 0.01:
+	_face_time -= delta
+	if _face_time > 0.0:
+		_visual.rotation.y = lerp_angle(_visual.rotation.y, _face_yaw, 25.0 * delta)
+	elif direction.length_squared() > 0.01:
 		var target_yaw := atan2(-direction.x, -direction.z)
 		_visual.rotation.y = lerp_angle(_visual.rotation.y, target_yaw, 20.0 * delta)
 	_update_animation()
@@ -140,6 +155,34 @@ func take_damage(amount: float) -> void:
 		_model.process_mode = Node.PROCESS_MODE_ALWAYS
 		_model.play("Death_A", 0.1)
 		died.emit()
+
+
+## Attaque manuelle : le héros se tourne vers `dir` le temps du coup.
+func face_direction(dir: Vector3) -> void:
+	_face_yaw = atan2(-dir.x, -dir.z)
+	_face_time = 0.35
+
+
+## Multijoueur : relevé par un allié, avec une part de ses PV.
+func revive_at(fraction: float) -> void:
+	if not is_dead:
+		return
+	is_dead = false
+	health = max_health * fraction
+	_invulnerable_time = 2.5
+	_model.process_mode = Node.PROCESS_MODE_INHERIT
+	_model.play("Idle", 0.2)
+	health_changed.emit(health, max_health)
+	Sound.play("revive")
+
+
+## État envoyé aux alliés : [position, orientation, animation, vitesse d'anim,
+## PV, PV max, à terre, niveau] (voir remote_player.gd).
+func net_state() -> Array:
+	var speed := 1.0
+	if _model.anim:
+		speed = _model.anim.speed_scale
+	return [global_position, _visual.rotation.y, _model.current, speed, health, max_health, is_dead, level]
 
 
 func heal(amount: float) -> void:
@@ -178,20 +221,37 @@ func apply_class(c: Dictionary) -> void:
 		"rim": c.get("rim", Color(0, 0, 0, 0)),
 	}, c.get("hide", []))
 	_model.play("Idle", 0.0)
-	# Seule la magicienne garde l'orbe de braise flottant ; les autres frappent
-	# avec leur arme (la lumière reste, pour éclairer le personnage).
+	# Plus d'orbe flottant : les magiciennes tirent du bout de leur bâton, les
+	# autres frappent avec leur arme (la lumière reste, pour éclairer le personnage).
 	var style: String = c.get("weapon", "orb")
 	$AutoWeapon.style = style
 	var magic: bool = $AutoWeapon.is_magic()
 	$AutoWeapon.color = ember
-	$AutoWeapon/Ember.visible = magic
-	$AutoWeapon/Sparks.emitting = magic
-	$AutoWeapon/Sparks.visible = magic
+	$AutoWeapon.muzzle = _staff_tip() if magic else null
+	$AutoWeapon/Ember.visible = false
+	$AutoWeapon/Sparks.emitting = false
+	$AutoWeapon/Sparks.visible = false
 	$AutoWeapon/Ember.material_override = _glow(ember, 7.0)
 	$AutoWeapon/EmberLight.light_color = ember.lerp(Color.WHITE, 0.2)
 	$AutoWeapon/EmberLight.light_energy = 2.2 if magic else 1.2
 	ember_color = ember
 	$AutoWeapon.projectile_material = _glow(ember.lerp(Color.WHITE, 0.25), 5.0)
+
+
+## Repère placé à l'extrémité haute du bâton tenu en main (null sans bâton).
+func _staff_tip() -> Node3D:
+	if _model.model == null:
+		return null
+	var staff := _model.model.find_child("*Staff*", true, false) as MeshInstance3D
+	if staff == null or staff.mesh == null:
+		return null
+	var box := staff.mesh.get_aabb()
+	var tip := Node3D.new()
+	tip.name = "StaffTip"
+	var center := box.get_center()
+	tip.position = Vector3(center.x, box.end.y - 0.15, center.z)
+	staff.add_child(tip)
+	return tip
 
 
 func _glow(color: Color, energy: float) -> StandardMaterial3D:
@@ -220,7 +280,7 @@ func _update_dash(delta: float, direction: Vector3) -> void:
 	else:
 		dash_progress = 0.0
 
-	if Input.is_action_just_pressed("dash") and dash_left > 0 and _dash_time <= 0.0:
+	if Input.is_action_just_pressed("dash") and dash_left > 0 and _dash_time <= 0.0 and not frozen:
 		dash_left -= 1
 		_dash_time = dash_duration
 		Sound.play("dash")

@@ -1,11 +1,15 @@
 extends Node
+const Terrain := preload("res://scripts/terrain.gd")
 ## Zones et gardiens. Chaque zone dure `zone_duration` secondes, puis son
 ## gardien s'éveille. Une fois vaincu, il laisse un portail vers la zone
 ## suivante : ennemis plus coriaces, plus rapides, plus nombreux, mais plus d'XP.
-## Après la quatrième zone, le cycle recommence en plus dur.
+## Les cinq cartes (maps.gd) viennent dans un ordre tiré au sort ; après la
+## cinquième, le cycle recommence en plus dur.
 
 signal zone_changed(zone: int)
 signal boss_defeated(zone: int)
+## Hôte en multijoueur : le gardien vient d'apparaître (annoncé aux invités).
+signal boss_spawned(boss: Node3D)
 
 const Boss := preload("res://scripts/boss.gd")
 const Portal := preload("res://scripts/portal.gd")
@@ -14,29 +18,8 @@ const Explosion := preload("res://scripts/explosion.gd")
 const GEM_SCENE := preload("res://scenes/xp_gem.tscn")
 const DEATH_FX := preload("res://scenes/death_puff.tscn")
 
-## hp/speed/rate/xp/damage : multiplicateurs des ennemis de la zone.
-const ZONES := [
-	{"name": "Cimetière des cendres", "boss": "Le Fossoyeur", "boss_model": "Skeleton_Warrior", "weapon": "Skeleton_Axe", "offhand": "",
-		"hp": 1.0, "speed": 1.0, "rate": 1.0, "xp": 1.0, "damage": 1.0,
-		"fog": Color(0.17, 0.18, 0.21), "albedo": Color(0.75, 0.77, 0.82),
-		"moon": Color(0.6, 0.67, 0.85), "horizon": Color(0.28, 0.27, 0.29),
-		"ambient": Color(0.5, 0.55, 0.68), "tint": Color(0.9, 0.25, 0.15)},
-	{"name": "Crypte noyée", "boss": "La Noyée", "boss_model": "Skeleton_Mage", "weapon": "Skeleton_Staff", "offhand": "",
-		"hp": 1.8, "speed": 1.1, "rate": 1.2, "xp": 1.6, "damage": 1.2,
-		"fog": Color(0.1, 0.17, 0.2), "albedo": Color(0.55, 0.78, 0.85),
-		"moon": Color(0.45, 0.75, 0.85), "horizon": Color(0.16, 0.26, 0.3),
-		"ambient": Color(0.4, 0.6, 0.7), "tint": Color(0.3, 0.85, 0.9)},
-	{"name": "Bastion écarlate", "boss": "Le Bourreau", "boss_model": "Skeleton_Warrior", "weapon": "Skeleton_Blade", "offhand": "Skeleton_Shield_Large_A",
-		"hp": 3.0, "speed": 1.2, "rate": 1.4, "xp": 2.4, "damage": 1.45,
-		"fog": Color(0.24, 0.09, 0.07), "albedo": Color(0.9, 0.5, 0.4),
-		"moon": Color(0.95, 0.5, 0.4), "horizon": Color(0.36, 0.13, 0.1),
-		"ambient": Color(0.7, 0.42, 0.38), "tint": Color(1.0, 0.35, 0.1)},
-	{"name": "L'Abîme", "boss": "L'Innommé", "boss_model": "Skeleton_Rogue", "weapon": "Skeleton_Blade", "offhand": "Skeleton_Blade",
-		"hp": 4.5, "speed": 1.3, "rate": 1.6, "xp": 3.5, "damage": 1.7,
-		"fog": Color(0.14, 0.08, 0.22), "albedo": Color(0.65, 0.5, 0.9),
-		"moon": Color(0.65, 0.5, 0.95), "horizon": Color(0.22, 0.12, 0.32),
-		"ambient": Color(0.5, 0.42, 0.72), "tint": Color(0.75, 0.4, 1.0)},
-]
+## Cartes (ambiance, décor, ennemis, gardien) et difficulté par rang : voir maps.gd.
+const Maps := preload("res://scripts/maps.gd")
 
 enum { WAITING, BOSS, PORTAL, TRANSITION }
 
@@ -64,8 +47,10 @@ func _ready() -> void:
 
 ## Données de la zone en cours, multiplicateurs du cycle compris.
 func current() -> Dictionary:
-	var def: Dictionary = ZONES[(zone - 1) % ZONES.size()].duplicate()
-	var cycle := (zone - 1) / ZONES.size()
+	# Carte tirée au sort pour cette zone + difficulté selon le rang de la zone.
+	var def: Dictionary = GameData.run_map(zone).duplicate()
+	def.merge(Maps.STAGES[(zone - 1) % Maps.STAGES.size()], true)
+	var cycle := (zone - 1) / Maps.MAPS.size()
 	if cycle > 0:
 		def.hp *= pow(2.0, cycle)
 		def.xp *= pow(1.5, cycle)
@@ -81,6 +66,9 @@ func hp_mult() -> float:
 func _process(delta: float) -> void:
 	match state:
 		WAITING:
+			if Net.is_client():
+				_hud.update_zone_timer(time_left)  # compte à rebours tenu par l'hôte
+				return
 			time_left -= delta
 			_hud.update_zone_timer(time_left)
 			if time_left <= 0.0:
@@ -91,21 +79,30 @@ func _process(delta: float) -> void:
 
 
 ## Réveille le gardien tout de suite (utilisé aussi par le test automatique).
-func spawn_boss() -> void:
+## `info` : gardien annoncé par l'hôte (invité en multijoueur), sinon vide.
+func spawn_boss(info := {}) -> void:
 	if state != WAITING:
+		return
+	if Net.is_client() and info.is_empty():
 		return
 	state = BOSS
 	Sound.play("roar")
 	Sound.music("boss")
 	var def := current()
 	boss = Boss.new()
-	boss.boss_name = def.boss
+	var bd: Dictionary = def.boss
+	boss.boss_name = bd.name
 	boss.tint = def.tint
-	boss.model_name = def.boss_model
-	boss.weapon = def.weapon
-	boss.offhand = def.offhand
-	boss.max_health = (120.0 + 12.0 * _player.level) * def.hp
-	boss.move_speed = 4.0 * def.speed
+	boss.model_name = bd.model
+	boss.weapon = bd.weapon
+	boss.offhand = bd.offhand
+	boss.size = bd.size
+	boss.pattern = bd.pattern
+	boss.attack_every = bd.every
+	boss.summon_kind = bd.summon
+	boss.keep_distance = bd.get("keep_distance", 0.0)
+	boss.max_health = (120.0 + 12.0 * _player.level) * def.hp * (1.0 + 0.6 * (Net.player_count() - 1))
+	boss.move_speed = bd.speed * def.speed
 	boss.contact_damage = 25.0 * def.damage
 	boss.xp_value = roundi(40.0 * def.xp)
 	boss.gem_scene = GEM_SCENE
@@ -115,15 +112,24 @@ func spawn_boss() -> void:
 	var pos := _player.global_position + Vector3(cos(a), 0.0, sin(a)) * 14.0
 	pos.x = clampf(pos.x, -45.0, 45.0)
 	pos.z = clampf(pos.z, -45.0, 45.0)
-	pos.y = 0.5
+	pos.y = Terrain.height(pos.x, pos.z) + 0.5
+	if not info.is_empty():
+		boss.puppet = true
+		boss.net_id = info.id
+		boss.max_health = info.hp
+		boss.contact_damage = info.d
+		pos = info.p
+		boss.net_pos = pos
 	_spawner.add_child(boss)
 	boss.global_position = pos
 	boss.died.connect(_on_boss_died)
+	boss_spawned.emit(boss)
 	_burst(pos, def.tint, 5.0)
 	get_tree().call_group("camera_rig", "shake", 0.5)
 	_spawner.rate_scale = 0.5
-	_hud.show_boss(def.boss)
-	_hud.show_toast("%s s'éveille" % def.boss)
+	_hud.show_boss(bd.name)
+	_hud.show_toast("%s s'éveille
+%s" % [bd.name, bd.desc])
 
 
 func _on_boss_died(dead: Node3D) -> void:
@@ -133,8 +139,7 @@ func _on_boss_died(dead: Node3D) -> void:
 	Sound.music("battle")
 	_spawner.rate_scale = 1.0
 	_hud.hide_boss()
-	var pos := dead.global_position
-	pos.y = 0.0
+	var pos := Terrain.on_ground(dead.global_position)
 	_burst(pos, current().tint, 7.0)
 	get_tree().call_group("camera_rig", "shake", 0.8)
 	# Récompenses : un cœur garanti et deux objets au hasard.
@@ -143,7 +148,7 @@ func _on_boss_died(dead: Node3D) -> void:
 		var p := Pickup.new()
 		p.kind = kinds[i]
 		var a := TAU * i / kinds.size()
-		p.position = pos + Vector3(cos(a), 0.0, sin(a)) * 3.2
+		p.position = Terrain.on_ground(pos + Vector3(cos(a), 0.0, sin(a)) * 3.2)
 		get_parent().add_child.call_deferred(p)
 	_portal = Portal.new()
 	_portal.position = pos
@@ -154,9 +159,15 @@ func _on_boss_died(dead: Node3D) -> void:
 	boss_defeated.emit(zone)
 
 
-func _enter_portal() -> void:
-	if state != PORTAL:
+func _enter_portal(from_net := false) -> void:
+	if Net.is_client() and not from_net:
+		# Invité : l'hôte fait passer tout le groupe en même temps.
+		Net.request.rpc_id(1, "portal", [])
 		return
+	if state != PORTAL and not from_net:
+		return
+	if Net.game and Net.is_host:
+		Net.game.send_event("portal", [])
 	state = TRANSITION
 	Sound.play("portal")
 	var tree := get_tree()
@@ -178,9 +189,11 @@ func _enter_portal() -> void:
 	zone += 1
 	_apply_zone()
 	_spawner.elapsed = 30.0
-	_player.global_position = Vector3(0, 0.1, 0)
+	_player.global_position = Vector3(_start_offset(), 0.1, 0)
 	_player.velocity = Vector3.ZERO
 	_player.reset_physics_interpolation()
+	if _player.is_dead:
+		_player.revive_at(0.3)  # multijoueur : les joueurs à terre repartent avec le groupe
 	_player.heal(_player.max_health * 0.3)
 	time_left = zone_duration
 	state = WAITING
@@ -198,6 +211,8 @@ func _apply_zone() -> void:
 	var def := current()
 	_spawner.set_zone(def.hp, def.speed, def.rate, def.xp, def.damage)
 	_spawner.eye_color = def.tint
+	_spawner.roster = def.roster
+	_spawner.map_tint = def.get("enemy_tint", Color(0, 0, 0, 0))
 	_arena.apply_zone(def, zone)
 	_hud.set_zone(zone, def.name)
 
@@ -206,5 +221,15 @@ func _burst(pos: Vector3, color: Color, radius: float) -> void:
 	var fx := Explosion.new()
 	fx.color = color
 	fx.radius = radius
+	fx.networked = false
 	fx.position = pos
 	get_parent().add_child.call_deferred(fx)
+
+
+## Multijoueur : chaque joueur réapparaît à sa place, côte à côte.
+func _start_offset() -> float:
+	if not Net.active:
+		return 0.0
+	var ids := Net.players.keys()
+	ids.sort()
+	return (ids.find(Net.my_id()) - (ids.size() - 1) * 0.5) * 2.5

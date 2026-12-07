@@ -13,7 +13,10 @@ signal menu_requested
 signal restart_requested
 
 var is_over := false
-var is_choosing := false
+## Vrai tant que le menu de montée de niveau est ouvert (animation de sortie comprise).
+var is_choosing: bool:
+	get:
+		return _levelup != null and (_levelup.is_choosing or _levelup.visible)
 var is_paused := false
 ## Le menu pause demande le grimoire : main.gd y répond avec show_codex().
 signal codex_requested
@@ -27,11 +30,7 @@ var _time_label: Label
 var _kills_label: Label
 var _xp_bar: ProgressBar
 var _level_label: Label
-var _levelup_root: Control
-var _levelup_title: Label
-var _choice_buttons: Array[Button] = []
-var _choice_options: Array[Dictionary] = []
-var _reroll_button: Button
+var _levelup: Control
 var _on_choose: Callable
 var _pause_root: Control
 var _toast: Label
@@ -94,70 +93,25 @@ func show_game_over(elapsed: float, kills: int, level: int, unlocked: Array = []
 	_game_over.visible = true
 
 
-## Affiche le choix d'améliorations. `options` : entrées de Upgrades.LIST,
-## `levels` : niveau actuel de chaque amélioration, `on_choose(id)` appelé au choix.
+## Affiche le choix d'améliorations (cartes animées, voir levelup_menu.gd).
+## `options` : propositions de Upgrades.pick, `levels` : rang actuel de chacune,
+## `on_choose(option)` appelé une fois la carte choisie partie.
 func show_level_up(level: int, options: Array, levels: Dictionary, on_choose: Callable, rerolls := 0) -> void:
-	_reroll_button.text = "Relancer les propositions   [T]   ·   %d restante%s" % [rerolls, "s" if rerolls > 1 else ""]
-	_reroll_button.disabled = rerolls <= 0
-	is_choosing = true
 	_on_choose = on_choose
-	_levelup_title.text = "NIVEAU %d" % level
-	_choice_options.clear()
-	for i in _choice_buttons.size():
-		var button := _choice_buttons[i]
-		if i < options.size():
-			var u: Dictionary = options[i]
-			var current: int = levels.get(u.id, 0)
-			var tag := "inédit" if u.diamond else ("nouveau" if current == 0 else "rang %d → %d" % [current, current + 1])
-			var gem := "◆ " if u.diamond else ""
-			button.text = "%d   %s%s   ·   %s   ·   %s\n      %s" % [i + 1, gem, u.name, u.rarity_name.to_upper(), tag, u.desc]
-			_style_choice(button, u.rarity, u.color)
-			button.visible = true
-			_choice_options.append(u)
-		else:
-			button.visible = false
-	_levelup_root.visible = true
-	_choice_buttons[0].grab_focus()
-
-
-## Couleurs d'une carte selon sa rareté (bronze, argent, or, diamant).
-func _style_choice(button: Button, rarity: String, color: Color) -> void:
-	var width := {"bronze": 1, "silver": 2, "gold": 2, "diamond": 3}.get(rarity, 1) as int
-	var bg := Color(0.09, 0.08, 0.07).lerp(color, 0.06 if rarity == "bronze" else 0.12)
-	if rarity == "diamond":
-		bg = Color(0.05, 0.1, 0.13)
-	for state in ["normal", "hover", "focus", "pressed"]:
-		var s := _button_style(bg.lightened(0.06) if state != "normal" else bg, color if state != "normal" else color.darkened(0.25))
-		s.set_border_width_all(width + (1 if state != "normal" else 0))
-		if rarity == "diamond" or rarity == "gold":
-			s.shadow_color = Color(color, 0.35 if rarity == "diamond" else 0.2)
-			s.shadow_size = 10 if rarity == "diamond" else 5
-		button.add_theme_stylebox_override(state, s)
-	var text_color := BONE if rarity == "bronze" else color.lerp(BONE, 0.25)
-	button.add_theme_color_override("font_color", text_color)
-	button.add_theme_color_override("font_hover_color", color.lightened(0.2))
-	button.add_theme_color_override("font_focus_color", color.lightened(0.2))
-	button.add_theme_color_override("font_pressed_color", color.lightened(0.2))
+	move_child(_levelup, get_child_count() - 1)
+	_levelup.open(level, options, levels, rerolls)
 
 
 func _choose(index: int) -> void:
-	if not is_choosing or index >= _choice_options.size():
-		return
-	var option: Dictionary = _choice_options[index]
-	_hide_levelup()
-	Sound.play("pickup" if option.get("diamond", false) else "click")
-	_on_choose.call(option)
+	_levelup.choose(index)
 
 
 func _reroll() -> void:
-	if is_choosing and not _reroll_button.disabled:
-		Sound.play("reroll")
-		reroll_requested.emit()
+	_levelup.reroll()
 
 
 func _hide_levelup() -> void:
-	is_choosing = false
-	_levelup_root.visible = false
+	_levelup.close()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -274,84 +228,10 @@ func _build_xp_bar() -> void:
 
 
 func _build_levelup_menu() -> void:
-	_levelup_root = Control.new()
-	add_child(_levelup_root)
-	_levelup_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_levelup_root.mouse_filter = Control.MOUSE_FILTER_STOP
-	_levelup_root.visible = false
-
-	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.62)
-	_levelup_root.add_child(dim)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
-	var center := CenterContainer.new()
-	_levelup_root.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
-	var panel := PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.045, 0.04, 0.96)
-	style.border_color = BRONZE
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(3)
-	style.set_content_margin_all(28)
-	style.shadow_color = Color(0, 0, 0, 0.6)
-	style.shadow_size = 18
-	panel.add_theme_stylebox_override("panel", style)
-	center.add_child(panel)
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
-	panel.add_child(box)
-
-	_levelup_title = _label("", 34, GOLD)
-	_levelup_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_levelup_title)
-
-	var subtitle := _label("Choisis une bénédiction  ·  clic ou touches 1, 2, 3  ·  T pour relancer", 15, BONE_DIM)
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(subtitle)
-
-	var sep := HSeparator.new()
-	var line := StyleBoxLine.new()
-	line.color = BRONZE
-	line.thickness = 1
-	sep.add_theme_stylebox_override("separator", line)
-	box.add_child(sep)
-
-	for i in 3:
-		var button := Button.new()
-		button.custom_minimum_size = Vector2(620, 76)
-		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.add_theme_font_size_override("font_size", 18)
-		button.add_theme_color_override("font_color", BONE)
-		button.add_theme_color_override("font_hover_color", GOLD)
-		button.add_theme_color_override("font_focus_color", GOLD)
-		button.add_theme_color_override("font_pressed_color", GOLD)
-		button.add_theme_stylebox_override("normal", _button_style(Color(0.09, 0.08, 0.07), Color(0.25, 0.2, 0.14)))
-		button.add_theme_stylebox_override("hover", _button_style(Color(0.14, 0.11, 0.08), GOLD))
-		button.add_theme_stylebox_override("focus", _button_style(Color(0.12, 0.1, 0.08), GOLD))
-		button.add_theme_stylebox_override("pressed", _button_style(Color(0.18, 0.13, 0.08), GOLD))
-		button.pressed.connect(_choose.bind(i))
-		box.add_child(button)
-		_choice_buttons.append(button)
-
-	_reroll_button = Button.new()
-	_reroll_button.custom_minimum_size = Vector2(0, 42)
-	_reroll_button.add_theme_font_size_override("font_size", 16)
-	_reroll_button.add_theme_color_override("font_color", BONE)
-	_reroll_button.add_theme_color_override("font_hover_color", GOLD)
-	_reroll_button.add_theme_color_override("font_focus_color", GOLD)
-	_reroll_button.add_theme_color_override("font_disabled_color", Color(BONE_DIM, 0.5))
-	_reroll_button.add_theme_stylebox_override("normal", _button_style(Color(0.07, 0.065, 0.06), Color(0.3, 0.24, 0.16)))
-	_reroll_button.add_theme_stylebox_override("hover", _button_style(Color(0.12, 0.1, 0.08), GOLD))
-	_reroll_button.add_theme_stylebox_override("focus", _button_style(Color(0.12, 0.1, 0.08), GOLD))
-	_reroll_button.add_theme_stylebox_override("pressed", _button_style(Color(0.16, 0.12, 0.08), GOLD))
-	_reroll_button.add_theme_stylebox_override("disabled", _button_style(Color(0.05, 0.05, 0.045), Color(0.18, 0.16, 0.13)))
-	_reroll_button.pressed.connect(_reroll)
-	box.add_child(_reroll_button)
+	_levelup = preload("res://scripts/levelup_menu.gd").new()
+	add_child(_levelup)
+	_levelup.chosen.connect(func(option: Dictionary) -> void: _on_choose.call(option))
+	_levelup.reroll_pressed.connect(func() -> void: reroll_requested.emit())
 
 
 func _button_style(bg: Color, border: Color) -> StyleBoxFlat:
@@ -379,7 +259,7 @@ func set_class_name(text: String) -> void:
 func toggle_pause() -> void:
 	is_paused = not is_paused
 	_pause_root.visible = is_paused
-	get_tree().paused = is_paused
+	get_tree().paused = is_paused and not Net.active
 	if is_paused:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		(_pause_root.find_child("Resume", true, false) as Button).grab_focus()

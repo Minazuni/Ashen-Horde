@@ -24,7 +24,7 @@ target_path = NodePath("../Player")
 [node name="Pitch" type="Node3D" parent="CameraRig"]
 
 [node name="SpringArm3D" type="SpringArm3D" parent="CameraRig/Pitch"]
-collision_mask = 1
+collision_mask = 17
 spring_length = 7.5
 margin = 0.2
 

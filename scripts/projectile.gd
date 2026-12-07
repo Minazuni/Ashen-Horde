@@ -1,4 +1,5 @@
 extends Area3D
+const Terrain := preload("res://scripts/terrain.gd")
 ## Projectile en ligne droite : touche un ennemi, ou en traverse plusieurs avec `pierce`.
 ## À régler avant de l'ajouter à la scène : direction, et soit `visual` (modèle 3D :
 ## carreau, hache, couteau), soit `core_material` (braise magique).
@@ -20,6 +21,8 @@ var flip := false
 var core_material: Material
 ## Force de guidage vers l'ennemi le plus proche (âmes de la nécromancienne ; 0 = tout droit).
 var homing := 0.0
+## Tir d'un allié rejoué pour l'image : il disparaît au contact sans blesser.
+var cosmetic := false
 var _target: Node3D
 var _seek_timer := 0.0
 var _hit: Array[Node] = []
@@ -46,7 +49,7 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if homing > 0.0:
 		_steer(delta)
-	global_position += direction * speed * delta
+	_move(delta)
 	if spin != 0.0 and _spinner:
 		_spinner.rotate_x(-TAU * spin * delta)
 	lifetime -= delta
@@ -54,11 +57,31 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 
 
+## Suit le relief : le projectile garde sa hauteur au-dessus du sol (il franchit les
+## collines au lieu de s'y enfoncer). Seuls les tirs très inclinés (pluie, chute)
+## montent ou descendent vraiment.
+var _alt := NAN
+
+
+func _move(delta: float) -> void:
+	var step := direction * speed * delta
+	var pos := global_position
+	if is_nan(_alt):
+		_alt = pos.y - Terrain.height(pos.x, pos.z)
+	if absf(direction.y) > 0.5:
+		_alt += step.y
+	pos.x += step.x
+	pos.z += step.z
+	pos.y = Terrain.height(pos.x, pos.z) + _alt
+	global_position = pos
+
+
 func _on_body_entered(body: Node3D) -> void:
 	if body in _hit or not body.has_method("take_damage"):
 		return
 	_hit.append(body)
-	body.take_damage(damage, direction * knockback)
+	if not cosmetic:
+		body.take_damage(damage, direction * knockback)
 	if pierce <= 0:
 		queue_free()
 	else:

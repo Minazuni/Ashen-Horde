@@ -19,7 +19,13 @@ extends Node3D
 @export var lantern_count := 18
 @export var coffin_count := 14
 @export var bones_count := 150
+## Pièces propres à certaines cartes (0 ailleurs).
+@export var pine_count := 0
+@export var rock_count := 0
+@export var crystal_count := 0
+@export var giant_bone_count := 0
 
+const Terrain := preload("res://scripts/terrain.gd")
 const STONE_SHADER := preload("res://shaders/stone.gdshader")
 const GRASS_SHADER := preload("res://shaders/grass.gdshader")
 const ModelStyle := preload("res://scripts/model_style.gd")
@@ -44,12 +50,82 @@ var _scenes := {}
 ## Emplacements déjà pris par les grandes pièces (position, rayon).
 var _taken: Array = []
 var _flickers: Array = []
+## Couleurs de la carte en cours (pierre, herbe) et part d'herbe gardée (0 à 1).
+var palette := {}
+var grass_amount := 1.0
+## Neige sur les rochers et les pins ; cristaux qui flottent (abîme).
+var snowcap := false
+var floating := false
+var crystal_color := Color(0.6, 0.4, 1.0)
+var _floaters: Array = []
+var _shared := {}
+var _batches := {}
 
 
 func _ready() -> void:
+	_quality = GameData.graphics_quality()
+	# En partie : disposition de la première carte tirée au sort (voir zone_manager.gd).
+	set_map(GameData.run_map(1) if get_node_or_null("/root/Main") else GameData.Maps.MAPS[0])
+	_build()
+
+
+## Carte : relief (terrain.gd, avant de poser le décor) et disposition.
+func set_map(m: Dictionary) -> void:
+	var layout: Dictionary = m.get("layout", {})
+	Terrain.configure(m.get("terrain", {}), layout.get("seed", 7))
+	apply_profile(layout)
+
+
+const COUNT_KEYS := ["seed", "pillar_count", "grave_count", "tree_count", "brazier_count", "crypt_count",
+	"plot_count", "arch_count", "shrine_count", "lantern_count", "coffin_count", "bones_count",
+	"pine_count", "rock_count", "crystal_count", "giant_bone_count"]
+var _defaults := {}
+
+
+func _init() -> void:
+	for k in COUNT_KEYS:
+		_defaults[k] = get(k)
+
+
+## Carte : nombre de chaque pièce, graine de la disposition et couleurs.
+func apply_profile(p: Dictionary) -> void:
+	# Une carte ne donne que ce qui la distingue : le reste reprend les valeurs par défaut.
+	for k in _defaults:
+		set(k, _defaults[k])
+	grass_amount = 1.0
+	for key in p:
+		if key in ["palette"]:
+			continue
+		if key == "grass":
+			grass_amount = p.grass
+		elif key in self:
+			set(key, p[key])
+	palette = p.get("palette", {})
+	snowcap = palette.get("snowcap", false)
+	floating = palette.get("floating", false)
+	crystal_color = palette.get("crystal", Color(0.6, 0.4, 1.0))
+
+
+## Change de carte : efface le décor et le reconstruit (pendant le fondu au noir).
+func rebuild(m: Dictionary) -> void:
+	for c in get_children():
+		remove_child(c)
+		c.queue_free()
+	_lights.clear()
+	_phases.clear()
+	_pillar_spots.clear()
+	_taken.clear()
+	_flickers.clear()
+	_floaters.clear()
+	_shared.clear()
+	_batches.clear()
+	set_map(m)
+	_build()
+
+
+func _build() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
-	_quality = GameData.graphics_quality()
 	_make_materials()
 	# Grandes pièces d'abord, pour que le reste se place autour.
 	for i in crypt_count:
@@ -74,9 +150,18 @@ func _ready() -> void:
 		_add_coffin(rng)
 	for i in bones_count:
 		_add_bones(rng)
+	for i in giant_bone_count:
+		_add_giant_bone(rng)
+	for i in rock_count:
+		_add_rock(rng)
+	for i in pine_count:
+		_add_pine(rng)
+	for i in crystal_count:
+		_add_crystal(rng)
 	_add_boundary(arena_half_size + 6.0)
-	_add_grass(rng, GRASS_BY_QUALITY[_quality])
+	_add_grass(rng, int(GRASS_BY_QUALITY[_quality] * grass_amount))
 	_add_rubble(rng, RUBBLE_BY_QUALITY[_quality])
+	_flush_batches()
 
 
 func _process(delta: float) -> void:
@@ -87,11 +172,19 @@ func _process(delta: float) -> void:
 		_lights[i].light_energy = 2.6 + sin(_time * 9.0 + p) * 0.35 + sin(_time * 23.0 + p * 2.0) * 0.2
 	for f in _flickers:
 		f[0].light_energy = f[1] * (1.0 + sin(_time * 7.0 + f[2]) * 0.12 + sin(_time * 19.0 + f[2] * 3.0) * 0.08)
+	# Cristaux flottants : ils tournent et ondulent.
+	for f in _floaters:
+		f[0].position.y = f[1] + sin(_time * 0.9 + f[2]) * 0.35
+		f[0].rotation.y += 0.25 * delta
 
 
 func _make_materials() -> void:
 	_stone = ShaderMaterial.new()
 	_stone.shader = STONE_SHADER
+	if palette.has("stone"):
+		_stone.set_shader_parameter("base_color", palette.stone)
+		_stone.set_shader_parameter("dark_color", palette.stone.darkened(0.6))
+		_stone.set_shader_parameter("moss", palette.moss)
 	_bark = StandardMaterial3D.new()
 	_bark.albedo_color = Color(0.11, 0.09, 0.075)
 	_bark.roughness = 1.0
@@ -142,7 +235,7 @@ func _body(pos: Vector3, shape: Shape3D, shape_y: float) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
 	body.collision_mask = 0
-	body.position = pos
+	body.position = pos + Vector3.UP * Terrain.lowest(pos.x, pos.z, 0.5)
 	add_child(body)
 	var cs := CollisionShape3D.new()
 	cs.shape = shape
@@ -293,6 +386,9 @@ func _add_grass(rng: RandomNumberGenerator, count: int) -> void:
 	quad.center_offset = Vector3(0, 0.27, 0)
 	var mat := ShaderMaterial.new()
 	mat.shader = GRASS_SHADER
+	if palette.has("grass_base"):
+		mat.set_shader_parameter("base_color", palette.grass_base)
+		mat.set_shader_parameter("tip_color", palette.grass_tip)
 	quad.material = mat
 
 	var transforms: Array[Transform3D] = []
@@ -305,6 +401,7 @@ func _add_grass(rng: RandomNumberGenerator, count: int) -> void:
 		if noise.get_noise_2d(p.x, p.z) < rng.randf_range(-0.35, 0.25):
 			continue
 		var s := rng.randf_range(0.6, 1.5)
+		p.y = Terrain.height(p.x, p.z)
 		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.8, 1.3), s))
 		transforms.append(Transform3D(basis, p))
 		placed += 1
@@ -327,7 +424,7 @@ func _add_rubble(rng: RandomNumberGenerator, count: int) -> void:
 					rng.randf_range(-arena_half_size, arena_half_size))
 		var size := Vector3(rng.randf_range(0.08, 0.4), rng.randf_range(0.05, 0.22), rng.randf_range(0.08, 0.35))
 		var basis := Basis.from_euler(Vector3(rng.randf_range(-0.4, 0.4), rng.randf() * TAU, rng.randf_range(-0.4, 0.4))).scaled(size)
-		p.y = size.y * 0.3
+		p.y = Terrain.height(p.x, p.z) + size.y * 0.3
 		transforms.append(Transform3D(basis, p))
 	_add_chunked(box, transforms, _stone, true)
 
@@ -368,6 +465,7 @@ func _prop(kind: String, pos: Vector3, yaw: float, s := KIT_SCALE, collide := fa
 	if not _scenes.has(kind):
 		_scenes[kind] = load(KIT % kind)
 	var inst: Node3D = _scenes[kind].instantiate()
+	pos.y += Terrain.lowest(pos.x, pos.z, 0.6 if collide else 0.2)
 	inst.position = pos
 	inst.rotation.y = yaw
 	inst.scale = Vector3.ONE * s
@@ -552,9 +650,169 @@ func _add_flicker_light(pos: Vector3, color: Color, energy: float, light_range: 
 	light.light_color = color
 	light.light_energy = energy
 	light.omni_range = light_range
-	light.position = pos
+	light.position = pos + Vector3.UP * Terrain.height(pos.x, pos.z)
 	light.distance_fade_enabled = true
 	light.distance_fade_begin = 45.0
 	light.distance_fade_length = 8.0
 	add_child(light)
 	_flickers.append([light, energy, randf() * TAU])
+
+
+# ---------- pièces propres à certaines cartes ----------
+
+func _shared_mat(key: String) -> StandardMaterial3D:
+	if _shared.has(key):
+		return _shared[key]
+	var m := StandardMaterial3D.new()
+	m.roughness = 0.95
+	match key:
+		"snow":
+			m.albedo_color = Color(0.86, 0.9, 0.97)
+			m.roughness = 0.6
+		"needles":
+			m.albedo_color = Color(0.05, 0.1, 0.08)
+		"crystal":
+			m.albedo_color = crystal_color.darkened(0.4)
+			m.roughness = 0.15
+			m.metallic = 0.3
+			m.emission_enabled = true
+			m.emission = crystal_color
+			m.emission_energy_multiplier = 1.8
+	_shared[key] = m
+	return m
+
+
+## Pièces répétées (pins, rochers) : regroupées en MultiMesh par bloc à la fin de
+## _build ; des centaines de maillages séparés coûtaient trop cher (ombres comprises).
+func _batch(key: String, mesh: Mesh, mat: Material, shadows: bool, xf: Transform3D) -> void:
+	if not _batches.has(key):
+		var list: Array[Transform3D] = []
+		_batches[key] = [mesh, mat, shadows, list]
+	_batches[key][3].append(xf)
+
+
+func _flush_batches() -> void:
+	for key in _batches:
+		var b: Array = _batches[key]
+		_add_chunked(b[0], b[3], b[1], b[2])
+	_batches.clear()
+
+
+func _xf(origin: Vector3, rot: Vector3, scl: Vector3) -> Transform3D:
+	return Transform3D(Basis.from_euler(rot) * Basis.from_scale(scl), origin)
+
+
+## Rocher à demi enterré (neigeux sur la carte de neige).
+func _add_rock(rng: RandomNumberGenerator) -> void:
+	var r := rng.randf_range(0.6, 2.4)
+	var pos := _free_spot(rng, r, 12.0)
+	if not _shared.has("rock_mesh"):
+		var s := SphereMesh.new()
+		s.radial_segments = 9
+		s.rings = 5
+		_shared["rock_mesh"] = s
+	var shape := CylinderShape3D.new()
+	shape.radius = r * 0.85
+	shape.height = r * 1.4
+	var body := _body(pos, shape, r * 0.35)
+	body.position.y -= r * 0.35
+	var base := body.position + Vector3(0, r * 0.35, 0)
+	var size := Vector3(r * rng.randf_range(1.6, 2.4), r * rng.randf_range(1.2, 1.7), r * rng.randf_range(1.6, 2.2))
+	var rot := Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, rng.randf_range(-0.3, 0.3))
+	_batch("rock", _shared.rock_mesh, _stone, true, _xf(base, rot, size))
+	if snowcap:
+		_batch("rock_snow", _shared.rock_mesh, _shared_mat("snow"), false,
+				_xf(base + Vector3(0, size.y * 0.22, 0), rot, Vector3(size.x * 0.92, size.y * 0.6, size.z * 0.92)))
+
+
+## Pin sombre (et enneigé sur la carte de neige) : tronc et trois étages d'aiguilles.
+func _add_pine(rng: RandomNumberGenerator) -> void:
+	var pos := _random_pos(rng)
+	var s := rng.randf_range(0.8, 1.6)
+	var shape := CylinderShape3D.new()
+	shape.radius = 0.35 * s
+	shape.height = 3.0 * s
+	var body := _body(pos, shape, 1.5 * s)
+	var at := body.position
+	if not _shared.has("trunk"):
+		var t := CylinderMesh.new()
+		t.top_radius = 0.12
+		t.bottom_radius = 0.2
+		t.height = 1.6
+		t.radial_segments = 6
+		_shared["trunk"] = t
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.0
+		cone.bottom_radius = 1.0
+		cone.height = 1.0
+		cone.radial_segments = 8
+		_shared["cone"] = cone
+	_batch("trunk", _shared.trunk, _bark, true, _xf(at + Vector3(0, 0.8 * s, 0), Vector3.ZERO, Vector3.ONE * s))
+	for tier in 3:
+		var w := (1.5 - tier * 0.38) * s
+		var h := (1.9 - tier * 0.3) * s
+		var y := (1.3 + tier * 1.15) * s
+		var rot := Vector3(0, rng.randf() * TAU, 0)
+		_batch("needles", _shared.cone, _shared_mat("needles"), true, _xf(at + Vector3(0, y + h * 0.5, 0), rot, Vector3(w, h, w)))
+		if snowcap:
+			_batch("needles_snow", _shared.cone, _shared_mat("snow"), false,
+					_xf(at + Vector3(0, y + h * 0.62, 0), rot, Vector3(w * 0.82, h * 0.78, w * 0.82)))
+
+
+## Amas de cristaux lumineux ; sur l'abîme, ils flottent au-dessus du sol.
+func _add_crystal(rng: RandomNumberGenerator) -> void:
+	var pos := _free_spot(rng, 1.5, 12.0)
+	if not _shared.has("shard"):
+		var sh := CylinderMesh.new()
+		sh.top_radius = 0.0
+		sh.bottom_radius = 0.3
+		sh.height = 1.0
+		sh.radial_segments = 5
+		_shared["shard"] = sh
+	var cluster := Node3D.new()
+	var ground := Terrain.height(pos.x, pos.z)
+	var lift := rng.randf_range(1.6, 4.5) if floating else -0.1
+	cluster.position = Vector3(pos.x, ground + lift, pos.z)
+	add_child(cluster)
+	for i in rng.randi_range(3, 6):
+		var h := rng.randf_range(0.8, 2.8)
+		var shard := _mesh(_shared.shard, _shared_mat("crystal"), cluster,
+				Vector3(rng.randf_range(-0.5, 0.5), h * 0.4, rng.randf_range(-0.5, 0.5)),
+				Vector3(rng.randf_range(-0.45, 0.45), rng.randf() * TAU, rng.randf_range(-0.45, 0.45)))
+		shard.scale = Vector3(1.0, h, 1.0) * rng.randf_range(0.8, 1.4)
+		shard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if floating:
+			# Les éclats flottants pointent aussi vers le bas : un amas en étoile.
+			var under := _mesh(_shared.shard, _shared_mat("crystal"), cluster, Vector3(0, -h * 0.3, 0), Vector3(PI, rng.randf() * TAU, 0))
+			under.scale = Vector3(0.8, h * 0.6, 0.8)
+			under.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if floating:
+		_floaters.append([cluster, cluster.position.y, rng.randf() * TAU])
+	else:
+		var shape := CylinderShape3D.new()
+		shape.radius = 0.7
+		shape.height = 2.0
+		_body(Vector3(pos.x, 0, pos.z), shape, 1.0)
+	# Une lumière pour un amas sur trois (sans ombre) : la carte reste légère.
+	if rng.randf() < 0.35:
+		var light := OmniLight3D.new()
+		light.light_color = crystal_color
+		light.light_energy = 1.4
+		light.omni_range = 7.0
+		light.distance_fade_enabled = true
+		light.distance_fade_begin = 40.0
+		light.distance_fade_length = 8.0
+		light.position = Vector3(0, 1.0, 0)
+		cluster.add_child(light)
+
+
+## Restes de créatures géantes : côtes, crânes et os démesurés, à demi enterrés.
+func _add_giant_bone(rng: RandomNumberGenerator) -> void:
+	var kinds := ["ribcage", "ribcage", "skull", "bone_A", "bone_C"]
+	var kind: String = kinds[rng.randi() % kinds.size()]
+	var s := KIT_SCALE * (rng.randf_range(4.0, 6.5) if kind != "skull" else rng.randf_range(3.0, 4.5))
+	var pos := _free_spot(rng, 3.0, 16.0)
+	pos.y = -0.4 * s * 0.25
+	var bone := _prop(kind, pos, rng.randf() * TAU, s, true, "undead")
+	bone.rotation.x = rng.randf_range(-0.25, 0.25)
+	bone.rotation.z = rng.randf_range(-0.2, 0.2)

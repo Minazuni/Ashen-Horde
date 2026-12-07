@@ -1,0 +1,83 @@
+extends RefCounted
+## Relief du sol : une seule fonction de hauteur, partagée par le maillage du sol,
+## ses collisions, le décor (ruins.gd) et le jeu (apparitions, dangers, projectiles).
+##
+## Chaque carte règle son relief (maps.gd, "terrain") :
+## - amp : hauteur des collines (m) ; freq : leur taille (plus petit = plus larges) ;
+## - ridge : 0 = collines rondes, 1 = crêtes acérées ;
+## - dunes : 0 à 1, longues ondulations parallèles (dunes de sable ou de neige).
+## Le point de départ reste plat (FLAT_RADIUS) et des montagnes ferment l'horizon.
+
+const FLAT_RADIUS := 10.0
+const FLAT_BLEND := 18.0
+
+static var amp := 2.0
+static var freq := 0.025
+static var ridge := 0.0
+static var dunes := 0.0
+static var _noise: FastNoiseLite
+static var _seed := 1
+
+
+static func configure(p: Dictionary, seed_value := 1) -> void:
+	amp = p.get("amp", 2.0)
+	freq = p.get("freq", 0.025)
+	ridge = p.get("ridge", 0.0)
+	dunes = p.get("dunes", 0.0)
+	_seed = seed_value
+	_noise = null
+
+
+static func _get_noise() -> FastNoiseLite:
+	if _noise == null:
+		_noise = FastNoiseLite.new()
+		_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		_noise.seed = _seed
+		_noise.frequency = freq
+		_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+		_noise.fractal_octaves = 3
+		_noise.fractal_gain = 0.4
+	return _noise
+
+
+## Hauteur du sol (m) au point (x, z).
+static func height(x: float, z: float) -> float:
+	var n := _get_noise().get_noise_2d(x, z)
+	if ridge > 0.0:
+		# Crêtes : le bruit replié forme des arêtes vives.
+		n = lerpf(n, (0.55 - absf(n)) * 1.8, ridge)
+	if dunes > 0.0:
+		var wave := sin(x * 0.09 + z * 0.035 + n * 2.5) * 0.6
+		n = lerpf(n, wave + n * 0.4, dunes)
+	var r := sqrt(x * x + z * z)
+	# Le bruit dépasse rarement ±0,6 : x1,7 pour que `amp` soit la hauteur réelle des collines.
+	var h := n * 1.7 * amp * smoothstep(FLAT_RADIUS, FLAT_RADIUS + FLAT_BLEND, r)
+	# Montagnes autour de l'arène (on les devine dans le brouillard).
+	var edge := maxf(absf(x), absf(z))
+	var m := smoothstep(78.0, 130.0, edge)
+	return h + m * m * 34.0
+
+
+## Position posée sur le sol (y = hauteur + `lift`).
+static func on_ground(p: Vector3, lift := 0.0) -> Vector3:
+	return Vector3(p.x, height(p.x, p.z) + lift, p.z)
+
+
+## Normale du sol (pour coucher un cercle au sol sur une pente).
+static func normal(x: float, z: float) -> Vector3:
+	var e := 0.5
+	var hx := height(x + e, z) - height(x - e, z)
+	var hz := height(x, z + e) - height(x, z - e)
+	return Vector3(-hx, 2.0 * e, -hz).normalized()
+
+
+## Hauteur la plus basse sous une pièce de rayon `r` : elle s'enfonce un peu dans la
+## pente au lieu de flotter.
+static func lowest(x: float, z: float, r: float) -> float:
+	var h := height(x, z)
+	if r <= 0.0:
+		return h
+	for a in 6:
+		var t := TAU * a / 6.0
+		h = minf(h, height(x + cos(t) * r, z + sin(t) * r))
+	return h

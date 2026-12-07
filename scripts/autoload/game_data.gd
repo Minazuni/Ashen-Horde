@@ -103,6 +103,30 @@ var data := {"completed": [], "total_kills": 0, "best_time": 0.0, "best_level": 
 	"equipment": "flask", "skill_choice": {}, "music_volume": 0.7, "sfx_volume": 0.8}
 var selected_class := "knight"
 
+const Maps := preload("res://scripts/maps.gd")
+## Ordre des cartes de la partie en cours (indices de Maps.MAPS), tiré au sort.
+var map_order: Array = []
+
+
+## Nouvelle partie : nouvel ordre des cartes (tiré au premier besoin).
+func reset_run_maps() -> void:
+	map_order = []
+
+
+## Carte de la zone `zone` (1, 2, 3…) dans l'ordre de la partie.
+func run_map(zone: int) -> Dictionary:
+	if map_order.size() != Maps.MAPS.size():
+		map_order = range(Maps.MAPS.size())
+		map_order.shuffle()
+		# Tests : --map=<id> force la première carte (ex. --map=snow).
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--map="):
+				for i in Maps.MAPS.size():
+					if Maps.MAPS[i].id == arg.substr(6):
+						map_order.erase(i)
+						map_order.push_front(i)
+	return Maps.MAPS[map_order[(zone - 1) % map_order.size()]]
+
 
 func _ready() -> void:
 	load_data()
@@ -128,6 +152,10 @@ const GRAPHICS_LEVELS := ["Basse", "Moyenne", "Haute", "Ultra"]
 
 
 func graphics_quality() -> int:
+	# Tests : --quality=N force un niveau (0 Basse … 3 Ultra) sans toucher la sauvegarde.
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--quality="):
+			return clampi(int(arg.substr(10)), 0, 3)
 	return clampi(int(data.get("graphics", 3)), 0, 3)
 
 

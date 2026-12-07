@@ -8,6 +8,7 @@ const Pickup := preload("res://scripts/pickup.gd")
 const Explosion := preload("res://scripts/explosion.gd")
 const Skills := preload("res://scripts/skills.gd")
 const Equipment := preload("res://scripts/equipment.gd")
+const NetGame := preload("res://scripts/net_game.gd")
 const BUFF_DURATION := 8.0
 const HEART_HEAL := 30.0
 const BOMB_RADIUS := 8.0
@@ -42,6 +43,7 @@ var _challenge_timer := 0.0
 var _run_over := false
 var _smoke_test := false
 var _levelup_captured := false
+var _reroll_captured := false
 
 @onready var _player: CharacterBody3D = $Player
 @onready var _weapon: Node3D = $Player/AutoWeapon
@@ -60,6 +62,12 @@ func _ready() -> void:
 	_equipment.name = "Equipment"
 	_player.add_child(_equipment)
 	_apply_class(GameData.get_class_data(GameData.selected_class))
+	# Attaque manuelle (clic / maintien), sauf option « automatique » ou test automatique.
+	_weapon.manual = not GameData.data.get("auto_attack", false) and OS.get_cmdline_user_args().is_empty()
+	if _weapon.manual:
+		get_tree().create_timer(1.2).timeout.connect(func() -> void:
+			_hud.show_toast("Clic gauche : attaquer
+Maintiens pour attaquer en continu"))
 	_spawner.enemy_killed.connect(_on_enemy_killed)
 	_player.hurt.connect(_on_player_hurt)
 	_zones.boss_defeated.connect(func(_z: int) -> void: kills += 1)
@@ -74,6 +82,13 @@ func _ready() -> void:
 	_hud.restart_requested.connect(_restart)
 	_hud.codex_requested.connect(func() -> void: _hud.show_codex(upgrade_levels, _weapon.style))
 	_hud.update_xp(_player.xp, _player.xp_to_next, _player.level)
+	if Net.active:
+		var net_game := NetGame.new()
+		net_game.name = "NetGame"
+		net_game.setup(self)
+		add_child(net_game)
+		if "--mp-host" in OS.get_cmdline_user_args() or "--mp-join" in OS.get_cmdline_user_args():
+			_run_mp_test(net_game)
 	if "--stress" in OS.get_cmdline_user_args():
 		_run_stress_test()
 	if "--jump-test" in OS.get_cmdline_user_args():
@@ -84,6 +99,8 @@ func _ready() -> void:
 		_run_xp_pace_test()
 	if "--weapons" in OS.get_cmdline_user_args():
 		_run_weapon_test()
+	if "--maps" in OS.get_cmdline_user_args():
+		_run_maps_test()
 	if "--smoke-test" in OS.get_cmdline_user_args():
 		_smoke_test = true
 		_run_smoke_test()
@@ -111,6 +128,12 @@ func _apply_class(c: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	elapsed += delta
+	if Net.active:
+		# Multijoueur : pas de pause, le héros reste immobile et intouchable dans les menus.
+		var busy: bool = _hud.is_paused or _hud.is_choosing
+		_player.frozen = busy
+		if busy:
+			_player._invulnerable_time = maxf(_player._invulnerable_time, 0.3)
 	_hud.update_stats(_player.health, _player.max_health, elapsed, kills)
 	_tick_buffs(delta)
 	_hud.update_dash(_player.dash_left, _player.dash_charges, _player.dash_progress)
@@ -152,6 +175,16 @@ func _end_run() -> Array:
 
 
 func _on_player_died() -> void:
+	# Multijoueur : à terre, en attendant qu'un allié le relève.
+	var net_game := get_node_or_null("NetGame")
+	if net_game and not net_game._over:
+		net_game.on_local_downed()
+		return
+	show_game_over()
+
+
+## Écran de fin de partie (en multijoueur : quand tout le groupe est tombé).
+func show_game_over() -> void:
 	Sound.duck(true)
 	var newly := _end_run()
 	var unlocked := []
@@ -164,11 +197,20 @@ func _on_player_died() -> void:
 
 func _return_to_menu() -> void:
 	_end_run()
+	Net.leave()
 	get_tree().paused = false
 	get_tree().change_scene_to_file(TITLE_SCENE)
 
 
 func _restart() -> void:
+	if Net.active:
+		if not Net.is_host:
+			_hud.show_toast("Seul l'hôte peut relancer la partie")
+			return
+		_end_run()
+		Net.start_game()
+		return
+	GameData.reset_run_maps()
 	_end_run()
 	get_tree().paused = false
 	get_tree().reload_current_scene()
@@ -183,6 +225,8 @@ func _on_player_leveled_up(_level: int) -> void:
 func _offer_upgrades(with_sound := true) -> void:
 	var options := Upgrades.pick(3, upgrade_levels, _player.level)
 	options = options.map(func(o): return Upgrades.for_weapon(o, _weapon.style))
+	for o in options:
+		o.preview = Upgrades.preview(o, _player, _weapon, self)
 	if options.is_empty():
 		# Tout est au maximum : un soin complet à la place.
 		_pending_levels = 0
@@ -190,7 +234,8 @@ func _offer_upgrades(with_sound := true) -> void:
 		return
 	if with_sound:
 		Sound.play("level_up")
-	get_tree().paused = true
+	if not Net.active:
+		get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_hud.show_level_up(_player.level - _pending_levels + 1, options, upgrade_levels, _on_upgrade_chosen, rerolls)
 	if _smoke_test:
@@ -222,6 +267,8 @@ func _run_smoke_test() -> void:
 	await get_tree().create_timer(0.5).timeout
 	_player.add_xp(80)  # assez pour deux montées de niveau d'un coup
 	await get_tree().create_timer(2.0).timeout
+	while _hud.is_choosing or get_tree().paused:
+		await get_tree().create_timer(0.2).timeout
 	var start := _player.global_position
 	Input.action_press("move_forward")
 	await get_tree().create_timer(1.5).timeout
@@ -253,7 +300,7 @@ func _run_smoke_test() -> void:
 
 
 func _smoke_pick_first() -> void:
-	await get_tree().create_timer(0.4).timeout
+	await get_tree().create_timer(1.3).timeout
 	if not _levelup_captured:
 		_levelup_captured = true
 		_save_screenshot("smoke_levelup.png")
@@ -261,6 +308,13 @@ func _smoke_pick_first() -> void:
 		var before := rerolls
 		_hud._reroll()
 		print("SMOKE reroll rerolls=%d->%d choosing=%s" % [before, rerolls, _hud.is_choosing])
+		return
+	if not _reroll_captured:
+		_reroll_captured = true
+		_save_screenshot("smoke_levelup_reroll.png")
+		_hud._choose(0)
+		await get_tree().create_timer(0.12).timeout
+		_save_screenshot("smoke_levelup_choose.png")
 		return
 	_hud._choose(0)
 
@@ -343,10 +397,12 @@ func _smoke_test_zones() -> void:
 	var rare_options := [Upgrades.make_by_id("damage", "silver"), Upgrades.make_by_id("multishot", "gold"),
 		Upgrades.make_by_id("d_crown")]
 	rare_options = rare_options.map(func(o): return Upgrades.for_weapon(o, _weapon.style))
+	for o in rare_options:
+		o.preview = Upgrades.preview(o, _player, _weapon, self)
 	_hud.show_level_up(_player.level, rare_options, upgrade_levels, func(o: Dictionary) -> void:
 		_apply_upgrade(o)
 		get_tree().paused = false)
-	await get_tree().create_timer(0.4).timeout
+	await get_tree().create_timer(1.3).timeout
 	_save_screenshot("smoke_rarity.png")
 	_hud._choose(2)
 	for id in ["d_nova", "d_vampire", "d_shadow", "d_fury", "d_storm", "d_phoenix", "d_titan", "d_hourglass",
@@ -372,6 +428,9 @@ func _smoke_test_zones() -> void:
 	_save_screenshot("smoke_diamonds.png")
 	# Dash : deux charges, invulnérable pendant le dash.
 	_on_upgrade_chosen_silent("dash_charges")
+	# Au centre (toujours dégagé), loin des murs que la carte tirée a pu placer.
+	_player.global_position = Vector3(0.0, _player.global_position.y, 0.0)
+	await get_tree().physics_frame
 	var dash_start := _player.global_position
 	var hp_dash: float = _player.health
 	Input.action_press("dash")
@@ -403,7 +462,7 @@ func _smoke_test_zones() -> void:
 		p.kind = kinds[i]
 		var a: float = _player.camera_yaw + (i - 2) * 0.35
 		p.position = _player.global_position + Vector3(sin(a), 0.0, cos(a)) * -4.0
-		p.position.y = 0.0
+		p.position.y = preload("res://scripts/terrain.gd").height(p.position.x, p.position.z)
 		add_child(p)
 		spawned.append(p)
 	await get_tree().create_timer(1.2).timeout
@@ -706,3 +765,145 @@ func _on_player_revived() -> void:
 			var push: Vector3 = enemy.global_position - center
 			enemy.take_damage(_weapon.damage * 5.0, push.normalized() * 22.0)
 	_hud.show_toast("Cendres du phénix\nTu renais !")
+
+
+## Test multijoueur, une fois la partie lancée sur les deux fenêtres.
+func _run_mp_test(net: Node) -> void:
+	var host := Net.is_host
+	var role := "host" if host else "client"
+	_player._invulnerable_time = 9999.0
+	await get_tree().create_timer(4.0).timeout
+	print("MP %s enemies=%d tracked=%d remotes=%d kills=%d" % [role, get_tree().get_node_count_in_group("enemies"),
+		net.enemies.size(), net.remotes.size(), kills])
+	_save_screenshot("mp_%s.png" % role)
+	# Gardien : réveillé par l'hôte, achevé par l'invité.
+	if host:
+		_zones.spawn_boss()
+	await get_tree().create_timer(3.0).timeout
+	if not host:
+		var b = _zones.boss
+		print("MP client boss=%s puppet=%s" % [is_instance_valid(b), is_instance_valid(b) and b.puppet])
+		if is_instance_valid(b):
+			b.take_damage(999999.0)
+	await get_tree().create_timer(2.0).timeout
+	print("MP %s zone_state=%d bosses=%d portal=%s" % [role, _zones.state, _zones.bosses_killed,
+		get_tree().get_node_count_in_group("portal")])
+	if not host:
+		_zones._enter_portal()  # l'invité entre dans le portail : tout le groupe passe
+	await get_tree().create_timer(3.0).timeout
+	print("MP %s zone=%d" % [role, _zones.zone])
+	# Relève : l'hôte tombe, l'invité vient se placer à côté de lui.
+	if host:
+		_player._invulnerable_time = 0.0
+		_player.take_damage(999999.0)
+		print("MP host downed=%s" % _player.is_dead)
+	await get_tree().create_timer(1.0).timeout
+	if not host:
+		for i in 50:
+			var r = net.remotes.get(1)
+			if is_instance_valid(r):
+				_player.global_position = r.global_position + Vector3(1.0, 0.0, 0.0)
+			await get_tree().create_timer(0.1).timeout
+	else:
+		await get_tree().create_timer(5.0).timeout
+	print("MP %s alive=%s" % [role, not _player.is_dead])
+	_save_screenshot("mp_%s_revive.png" % role)
+	# Fin de partie : tout le monde tombe.
+	_player._invulnerable_time = 0.0
+	_player.take_damage(999999.0)
+	await get_tree().create_timer(2.0).timeout
+	print("MP %s game_over=%s" % [role, net._over])
+	# Le test ne garde pas son pseudo de test dans la sauvegarde.
+	GameData.data["player_name"] = Net.get_meta("test_saved_name", "")
+	GameData.save_data()
+	await get_tree().create_timer(1.0, true).timeout
+	Net.leave()
+	get_tree().quit()
+
+
+## Test des cartes (voir README) : chaque carte est chargée tour à tour, avec ses
+## ennemis propres, puis son gardien enchaîne toutes les attaques de son pattern.
+func _run_maps_test() -> void:
+	_player._invulnerable_time = 9999.0
+	_player.xp_to_next = 1000000
+	_spawner.max_enemies = 0
+	_weapon.process_mode = Node.PROCESS_MODE_DISABLED
+	GameData.map_order = range(GameData.Maps.MAPS.size())
+	var terrain := preload("res://scripts/terrain.gd")
+	for i in GameData.Maps.MAPS.size():
+		var def: Dictionary = GameData.Maps.MAPS[i]
+		for e in get_tree().get_nodes_in_group("enemies"):
+			e.queue_free()
+		_zones.zone = i + 1
+		_zones._apply_zone()
+		# Relief : le joueur posé en hauteur sur une colline doit retomber sur le sol.
+		var lo := INF
+		var hi := -INF
+		for s in 400:
+			var h: float = terrain.height(randf_range(-80, 80), randf_range(-80, 80))
+			lo = minf(lo, h)
+			hi = maxf(hi, h)
+		var hill: Vector3 = terrain.on_ground(Vector3(34.0, 0.0, 22.0), 3.0)
+		_player.global_position = hill
+		_player.velocity = Vector3.ZERO
+		await get_tree().create_timer(1.2).timeout
+		var pp := _player.global_position
+		print("MAPS terrain=%s min=%.1f max=%.1f player_y=%.2f ground_y=%.2f" % [def.id, lo, hi, pp.y, terrain.height(pp.x, pp.z)])
+		_player.global_position = Vector3(0.0, _player.global_position.y, 0.0)
+		await get_tree().create_timer(0.5).timeout
+		# Un exemplaire de chaque ennemi de la carte, en arc devant la caméra.
+		var fwd := Vector3.FORWARD.rotated(Vector3.UP, _player.camera_yaw)
+		var kinds: Array = []
+		for r in def.roster:
+			kinds.append(r[0])
+		for k in kinds.size():
+			var a := (k - (kinds.size() - 1) * 0.5) * 0.45
+			_spawner.spawn_at(fwd.rotated(Vector3.UP, a) * 8.0, kinds[k])
+		await get_tree().create_timer(2.5).timeout
+		_save_screenshot("map_%s.png" % def.id)
+		var spawned := []
+		for e in get_tree().get_nodes_in_group("enemies"):
+			spawned.append("%s/%s" % [e.kind, e.behavior])
+		print("MAPS map=%s name=%s enemies=%s fps=%d" % [def.id, def.name, ", ".join(spawned), Engine.get_frames_per_second()])
+		for e in get_tree().get_nodes_in_group("enemies"):
+			e.queue_free()
+		# Gardien : chaque attaque du pattern, l'une après l'autre.
+		_zones.state = _zones.WAITING
+		_zones.spawn_boss()
+		var boss: Node3D = _zones.boss
+		boss.max_health = 1e9
+		boss.health = 1e9
+		await get_tree().create_timer(1.5).timeout
+		var seen := {}
+		for attack in def.boss.pattern:
+			if seen.has(attack):
+				continue
+			seen[attack] = true
+			boss._attack_timer = 99.0
+			boss._state = boss.CHASE
+			_spawner.max_enemies = 20 if attack == "summon" else 0
+			boss._start_attack(attack)
+			var peak_bolts := 0
+			var peak_zones := 0
+			for f in 150:
+				await get_tree().physics_frame
+				peak_bolts = maxi(peak_bolts, get_tree().get_node_count_in_group("hazard_bolts"))
+				var zones := 0
+				for n in get_tree().current_scene.get_children():
+					if n.get("kind") == "zone" and n.has_method("_hits_player"):
+						zones += 1
+				peak_zones = maxi(peak_zones, zones)
+				if f == 40:
+					_save_screenshot("boss_%s_%s.png" % [def.id, attack])
+			print("MAPS boss=%s attack=%s bolts=%d zones=%d enemies=%d fps=%d" % [
+				def.boss.name, attack, peak_bolts, peak_zones,
+				get_tree().get_node_count_in_group("enemies"), Engine.get_frames_per_second()])
+		boss.queue_free()
+		_zones.boss = null
+		_hud.hide_boss()
+		_zones.state = _zones.WAITING
+		for e in get_tree().get_nodes_in_group("enemies"):
+			e.queue_free()
+		await get_tree().create_timer(0.3).timeout
+	print("MAPS done hp=%.0f" % _player.health)
+	get_tree().quit()

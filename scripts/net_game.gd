@@ -1,0 +1,397 @@
+extends Node
+## Partie en multijoueur : ajouté par main.gd quand Net est actif.
+## - envoie l'état du joueur local et affiche les alliés (remote_player.gd) ;
+## - hôte : numérote les ennemis, annonce apparitions et morts, envoie leurs
+##   positions 15 fois par seconde et applique les coups reçus des invités ;
+## - invité : crée des copies des ennemis et du gardien, et envoie ses coups ;
+## - relève des alliés à terre, fin de partie quand tout le groupe est tombé.
+
+const RemotePlayer := preload("res://scripts/remote_player.gd")
+const Explosion := preload("res://scripts/explosion.gd")
+const Hazards := preload("res://scripts/hazards.gd")
+const STATE_INTERVAL := 1.0 / 20.0
+const SNAPSHOT_INTERVAL := 1.0 / 15.0
+
+var main: Node
+var player: CharacterBody3D
+var spawner: Node3D
+var zones: Node
+var hud: CanvasLayer
+
+## Alliés : id réseau -> remote_player.gd.
+var remotes := {}
+## Ennemis (vrais chez l'hôte, copies chez l'invité) : numéro -> ennemi.
+var enemies := {}
+var _next_id := 1
+var _spawned: Array = []
+var _died := PackedInt32Array()
+var _dmg_ids := PackedInt32Array()
+var _dmg_amounts := PackedFloat32Array()
+var _dmg_pushes := PackedVector3Array()
+var _state_timer := 0.0
+var _snapshot_timer := 0.0
+var _check_timer := 0.0
+var _ui_timer := 0.0
+var _over := false
+var _was_dead := false
+var _allies_box: VBoxContainer
+var _down_label: Label
+
+
+func setup(main_node: Node) -> void:
+	main = main_node
+	player = main.get_node("Player")
+	spawner = main.get_node("EnemySpawner")
+	zones = main.get_node("ZoneManager")
+	hud = main.get_node("HUD")
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	Net.game = self
+	player.global_position.x = zones._start_offset()  # côte à côte au départ
+	for id in Net.players:
+		if id != Net.my_id():
+			_add_remote(id)
+	if Net.is_host:
+		spawner.enemy_spawned.connect(_on_host_enemy_spawned)
+		zones.boss_spawned.connect(_on_host_boss_spawned)
+	else:
+		Net.request.rpc_id(1, "state", [])
+	_build_ui()
+
+
+func _exit_tree() -> void:
+	if Net.game == self:
+		Net.game = null
+
+
+func _physics_process(delta: float) -> void:
+	if get_tree().paused and not _over:
+		return
+	_state_timer -= delta
+	if _state_timer <= 0.0:
+		_state_timer = STATE_INTERVAL
+		Net.player_state.rpc(player.net_state())
+	if Net.is_host:
+		_host_tick(delta)
+	elif not _dmg_ids.is_empty():
+		Net.damage.rpc_id(1, _dmg_ids, _dmg_amounts, _dmg_pushes)
+		_dmg_ids = PackedInt32Array()
+		_dmg_amounts = PackedFloat32Array()
+		_dmg_pushes = PackedVector3Array()
+	_revive_tick(delta)
+	if player.is_dead != _was_dead:
+		_was_dead = player.is_dead
+		_down_label.visible = player.is_dead
+	_ui_timer -= delta
+	if _ui_timer <= 0.0:
+		_ui_timer = 0.25
+		_refresh_allies()
+
+
+# ---------- joueurs ----------
+
+func _add_remote(id: int) -> Node3D:
+	if remotes.has(id):
+		return remotes[id]
+	var info: Dictionary = Net.players.get(id, {})
+	var r := RemotePlayer.new()
+	r.peer_id = id
+	r.player_name = info.get("name", "Joueur")
+	r.class_id = info.get("class", "knight")
+	r.position = Vector3(0, -50, 0)
+	main.add_child(r)
+	remotes[id] = r
+	return r
+
+
+func on_player_state(id: int, data: Array) -> void:
+	if not Net.players.has(id):
+		return
+	_add_remote(id).apply_state(data)
+
+
+func on_peer_left(id: int, who: String) -> void:
+	if remotes.has(id):
+		remotes[id].queue_free()
+		remotes.erase(id)
+	hud.show_toast("%s a quitté la partie" % who)
+
+
+## Effets d'un allié rejoués ici (tirs, coups d'épée, gestes, explosions).
+func send_fx(kind: String, args: Array) -> void:
+	Net.fx.rpc(kind, args)
+
+
+func on_fx(id: int, kind: String, args: Array) -> void:
+	var r: Node3D = remotes.get(id)
+	if r == null or not is_instance_valid(r):
+		return
+	match kind:
+		"shot":
+			r.shot(args[0], args[1], args[2])
+		"slash":
+			r.slash(args[0], args[1], args[2], args[3])
+		"gesture":
+			r.gesture(args[0], args[1])
+		"boom":
+			var fx := Explosion.new()
+			fx.networked = false
+			fx.color = args[1]
+			fx.radius = args[2]
+			fx.height_ratio = args[3]
+			fx.opacity = args[4]
+			fx.position = args[0]
+			main.add_child(fx)
+
+
+# ---------- ennemis : hôte ----------
+
+func _register(enemy: Node3D) -> int:
+	var id := _next_id
+	_next_id += 1
+	enemy.net_id = id
+	enemies[id] = enemy
+	enemy.died.connect(func(_e: Node3D) -> void: _died.append(id))
+	return id
+
+
+func _on_host_enemy_spawned(enemy: Node3D) -> void:
+	var id := _register(enemy)
+	_spawned.append(_enemy_info(id, enemy))
+
+
+func _enemy_info(id: int, e: Node3D) -> Dictionary:
+	return {"id": id, "k": e.kind, "p": e.global_position, "r": e.rotation.y, "hp": e.max_health,
+		"s": e.move_speed, "d": e.contact_damage, "x": e.xp_value, "h": e.hit_height,
+		"n": e.number_height, "spawning": e.spawn_time > 0.0}
+
+
+func _on_host_boss_spawned(boss: Node3D) -> void:
+	var id := _register(boss)
+	send_event("boss", [_boss_info(id, boss)])
+
+
+func _boss_info(id: int, b: Node3D) -> Dictionary:
+	return {"id": id, "p": b.global_position, "hp": b.max_health, "d": b.contact_damage}
+
+
+func _host_tick(delta: float) -> void:
+	if not _spawned.is_empty():
+		Net.enemies_spawned.rpc(_spawned)
+		_spawned = []
+	if not _died.is_empty():
+		Net.enemies_died.rpc(_died)
+		_died = PackedInt32Array()
+	_snapshot_timer -= delta
+	if _snapshot_timer <= 0.0:
+		_snapshot_timer = SNAPSHOT_INTERVAL
+		_send_snapshot()
+	_check_timer -= delta
+	if _check_timer <= 0.0:
+		_check_timer = 0.5
+		_check_party_down()
+
+
+func _send_snapshot() -> void:
+	var ids := PackedInt32Array()
+	var data := PackedFloat32Array()
+	for id in enemies.keys():
+		var e = enemies[id]
+		if not is_instance_valid(e) or not e.is_in_group("enemies"):
+			enemies.erase(id)
+			continue
+		var p: Vector3 = e.global_position
+		ids.append(id)
+		data.append_array([p.x, p.y, p.z, e.rotation.y])
+	var boss_hp := -1.0
+	if is_instance_valid(zones.boss) and zones.boss.health > 0.0:
+		boss_hp = zones.boss.health
+	Net.snapshot.rpc(ids, data, [zones.time_left, zones.zone, boss_hp])
+
+
+## Coups portés par les invités : appliqués aux vrais ennemis.
+func on_damage(ids: PackedInt32Array, amounts: PackedFloat32Array, pushes: PackedVector3Array) -> void:
+	for i in ids.size():
+		var e = enemies.get(ids[i])
+		if is_instance_valid(e) and e.health > 0.0:
+			e.take_damage(amounts[i], pushes[i])
+
+
+func on_request(sender: int, kind: String, args: Array) -> void:
+	match kind:
+		"state":
+			if not Net.is_host:
+				return
+			# Un invité vient d'arriver : liste complète des ennemis déjà là.
+			var list := []
+			for id in enemies:
+				var e = enemies[id]
+				if is_instance_valid(e) and e.is_in_group("enemies") and not e.is_in_group("bosses"):
+					list.append(_enemy_info(id, e))
+			if not list.is_empty():
+				Net.enemies_spawned.rpc_id(sender, list)
+			if is_instance_valid(zones.boss) and zones.boss.is_in_group("enemies"):
+				Net.event.rpc_id(sender, "boss", [_boss_info(zones.boss.net_id, zones.boss)])
+		"portal":
+			if Net.is_host:
+				zones._enter_portal()
+		"revive":
+			if player.is_dead:
+				player.revive_at(0.5)
+				hud.show_toast("%s t'a relevé !" % args[0])
+
+
+func send_event(kind: String, args: Array) -> void:
+	Net.event.rpc(kind, args)
+
+
+# ---------- ennemis : invité ----------
+
+func queue_damage(id: int, amount: float, push: Vector3) -> void:
+	_dmg_ids.append(id)
+	_dmg_amounts.append(amount)
+	_dmg_pushes.append(push)
+
+
+func on_enemies_spawned(list: Array) -> void:
+	for info in list:
+		if enemies.has(info.id) and is_instance_valid(enemies[info.id]):
+			continue
+		enemies[info.id] = spawner.spawn_puppet(info)
+
+
+func on_enemies_died(ids: PackedInt32Array) -> void:
+	for id in ids:
+		var e = enemies.get(id)
+		enemies.erase(id)
+		if is_instance_valid(e):
+			e.remote_die()
+
+
+func on_snapshot(ids: PackedInt32Array, data: PackedFloat32Array, world: Array) -> void:
+	for i in ids.size():
+		var e = enemies.get(ids[i])
+		if is_instance_valid(e) and e.puppet:
+			e.net_pos = Vector3(data[i * 4], data[i * 4 + 1], data[i * 4 + 2])
+			e.net_yaw = data[i * 4 + 3]
+	zones.time_left = world[0]
+	if world[2] >= 0.0 and is_instance_valid(zones.boss) and zones.boss.puppet:
+		zones.boss.health = minf(zones.boss.health, world[2])
+
+
+func on_event(kind: String, args: Array) -> void:
+	match kind:
+		"boss":
+			var info: Dictionary = args[0]
+			if enemies.has(info.id) and is_instance_valid(enemies[info.id]):
+				return
+			if zones.state != zones.WAITING:
+				return
+			zones.spawn_boss(info)
+			enemies[info.id] = zones.boss
+		"boss_anim":
+			var b = enemies.get(args[0])
+			if is_instance_valid(b) and b.has_method("net_boss_anim"):
+				b.net_boss_anim(args[1])
+		"portal":
+			enemies.clear()
+			zones._enter_portal(true)
+		"game_over":
+			_game_over()
+		"hz":
+			Hazards.spawn(get_tree(), args[0], args[1])
+			# Tir d'un ennemi : son geste est rejoué sur sa copie.
+			if args[0] == "bolt" and args[1][6] > 0:
+				var shooter = enemies.get(args[1][6])
+				if is_instance_valid(shooter) and shooter.has_method("act"):
+					shooter.act("Spellcast_Shoot", 0.6)
+
+
+# ---------- à terre, relève et fin de partie ----------
+
+## Le joueur local vient de tomber : il attend qu'un allié le relève.
+func on_local_downed() -> void:
+	hud.show_toast("Tu es à terre !\nUn allié doit rester près de toi pour te relever")
+
+
+func _revive_tick(delta: float) -> void:
+	for r in remotes.values():
+		if not is_instance_valid(r):
+			continue
+		var progress: float = r.revive_progress
+		if r.is_dead and not player.is_dead \
+				and player.global_position.distance_to(r.global_position) < r.REVIVE_RANGE:
+			progress += delta
+			if progress >= r.REVIVE_TIME:
+				progress = 0.0
+				Net.request.rpc_id(r.peer_id, "revive", [Net.player_name()])
+				hud.show_toast("Tu as relevé %s" % r.player_name)
+		else:
+			progress = maxf(progress - delta * 2.0, 0.0)
+		r.set_revive_progress(progress)
+
+
+func _check_party_down() -> void:
+	if _over or not player.is_dead:
+		return
+	for r in remotes.values():
+		if is_instance_valid(r) and not r.is_dead:
+			return
+	send_event("game_over", [])
+	_game_over()
+
+
+func _game_over() -> void:
+	if _over:
+		return
+	_over = true
+	main.show_game_over()
+
+
+# ---------- interface : liste des alliés ----------
+
+func _build_ui() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 0  # sous le HUD : les menus (niveau, pause) passent devant
+	add_child(layer)
+	_allies_box = VBoxContainer.new()
+	_allies_box.position = Vector2(26, 96)
+	_allies_box.add_theme_constant_override("separation", 2)
+	_allies_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_allies_box)
+	_down_label = Label.new()
+	_down_label.text = "À TERRE : un allié doit rester près de toi pour te relever"
+	_down_label.add_theme_font_size_override("font_size", 22)
+	_down_label.add_theme_color_override("font_color", Color(1.0, 0.35, 0.3))
+	_down_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_down_label.add_theme_constant_override("outline_size", 6)
+	_down_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_down_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_down_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_down_label.offset_top = 80
+	_down_label.visible = false
+	layer.add_child(_down_label)
+
+
+func _refresh_allies() -> void:
+	var lines := []
+	for r in remotes.values():
+		if not is_instance_valid(r):
+			continue
+		var c := GameData.get_class_data(r.class_id)
+		var status := "À TERRE" if r.is_dead else "%d %%  ·  niv. %d" % [roundi(r.health / r.max_health * 100.0), r.level]
+		lines.append([("%s  (%s)  %s" % [r.player_name, c.name, status]), r.is_dead, r.ember])
+	while _allies_box.get_child_count() < lines.size():
+		var l := Label.new()
+		l.add_theme_font_size_override("font_size", 14)
+		l.add_theme_color_override("font_outline_color", Color.BLACK)
+		l.add_theme_constant_override("outline_size", 4)
+		_allies_box.add_child(l)
+	for i in _allies_box.get_child_count():
+		var l: Label = _allies_box.get_child(i)
+		l.visible = i < lines.size()
+		if l.visible:
+			l.text = lines[i][0]
+			l.add_theme_color_override("font_color", Color(1.0, 0.35, 0.3) if lines[i][1] else lines[i][2].lerp(Color.WHITE, 0.4))

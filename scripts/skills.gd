@@ -1,4 +1,5 @@
 extends Node
+const Terrain := preload("res://scripts/terrain.gd")
 ## Deux compétences actives par classe : E (compétence 1) et R (compétence 2).
 ## Leurs dégâts suivent ceux de l'arme : elles profitent des améliorations.
 ## Pour en ajouter une : une entrée dans DEFS, puis une fonction `_<id>()`.
@@ -151,7 +152,7 @@ func max_cooldown(i: int) -> float:
 func _physics_process(delta: float) -> void:
 	for i in cooldowns.size():
 		cooldowns[i] = maxf(cooldowns[i] - delta * tick_mult, 0.0)
-	if _player == null or _player.is_dead:
+	if _player == null or _player.is_dead or _player.frozen:
 		return
 	for i in ACTIONS.size():
 		if Input.is_action_just_pressed(ACTIONS[i]):
@@ -329,7 +330,7 @@ func _meteor() -> void:
 
 ## Une boule de feu tombe sur `at` et explose (rayon `radius`, `mult` x les dégâts).
 func _meteor_at(at: Vector3, radius: float, mult: float) -> void:
-	at.y = 0.0
+	at.y = Terrain.height(at.x, at.z)
 	# La boule tombe du ciel puis explose.
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(1.0, 0.6, 0.2)
