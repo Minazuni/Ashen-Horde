@@ -59,9 +59,10 @@ Pour ouvrir le projet dans l'**éditeur** Godot (et y lancer le jeu avec **F5**)
 |---|---|
 | Se déplacer | ZQSD (AZERTY) / WASD (QWERTY) ou flèches |
 | Attaquer | Clic gauche (maintenir pour attaquer en continu) ; visée assistée vers l'ennemi devant la caméra |
+| Annuler la visée d'une compétence | Clic droit (touche E ou R maintenue) |
 | Sauter | Espace |
 | Dash (invulnérable pendant le dash) | Q en QWERTY / A en AZERTY (même touche physique), ou Maj |
-| Compétences de classe | E et R |
+| Compétences de classe | E et R ; maintenir pour viser (voir ci-dessous) |
 | Équipement | F |
 | Tourner la caméra | Souris |
 | Pause (reprendre ou retour au menu) | Échap |
@@ -72,6 +73,14 @@ Pour ouvrir le projet dans l'**éditeur** Godot (et y lancer le jeu avec **F5**)
 | Revenir au menu après une défaite | Échap |
 
 ## Compétences
+
+**Viser** : certaines compétences se lancent où tu veux. Maintiens E ou R : un cercle doré
+apparaît au sol ; tourne la souris pour la direction, monte-la pour l'éloigner, baisse-la
+pour le rapprocher, puis relâche pour lancer. Un appui bref garde le ciblage automatique
+(l'ennemi le plus proche) et le clic droit annule sans perdre la recharge. Compétences
+visables : Météore, Pluie de météores, Piège à loups, Pluie de carreaux, Ossuaire,
+Marque mortelle (zone), Souffle ardent et Charge héroïque (direction). Portées et
+tailles des cercles : `AIM` dans `scripts/skills.gd`.
 
 Chaque classe a deux compétences actives : **E** et **R** (mêmes touches en AZERTY).
 Chaque touche a **deux variantes** : on choisit la sienne sur la fiche de la classe,
@@ -437,6 +446,15 @@ chaque carte vérifie aussi que le joueur posé sur une colline retombe bien sur
 
 ```powershell
 & "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.7.2-stable_win64_console.exe" --path . res://scenes/main.tscn -- --maps
+```
+
+### Test de la visée
+
+Un leurre près du joueur, une cible au loin : l'appui bref doit toucher le leurre, la
+touche maintenue la cible, et le clic droit annuler (lignes `AIM …`, capture `aim_reticle.png`) :
+
+```powershell
+& "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.7.2-stable_win64_console.exe" --path . res://scenes/main.tscn -- --aim
 ```
 
 ### Test multijoueur

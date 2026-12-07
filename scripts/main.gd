@@ -64,10 +64,16 @@ func _ready() -> void:
 	_apply_class(GameData.get_class_data(GameData.selected_class))
 	# Attaque manuelle (clic / maintien), sauf option « automatique » ou test automatique.
 	_weapon.manual = not GameData.data.get("auto_attack", false) and OS.get_cmdline_user_args().is_empty()
+	var hints: Array[String] = []
 	if _weapon.manual:
+		hints.append("Clic gauche : attaquer (maintiens pour attaquer en continu)")
+	for s in _skills.skills:
+		if Skills.AIM.has(s.id):
+			hints.append("Maintiens E ou R : choisis où lancer ton sort")
+			break
+	if not hints.is_empty() and OS.get_cmdline_user_args().is_empty():
 		get_tree().create_timer(1.2).timeout.connect(func() -> void:
-			_hud.show_toast("Clic gauche : attaquer
-Maintiens pour attaquer en continu"))
+			_hud.show_toast("\n".join(hints)))
 	_spawner.enemy_killed.connect(_on_enemy_killed)
 	_player.hurt.connect(_on_player_hurt)
 	_zones.boss_defeated.connect(func(_z: int) -> void: kills += 1)
@@ -101,6 +107,8 @@ Maintiens pour attaquer en continu"))
 		_run_weapon_test()
 	if "--maps" in OS.get_cmdline_user_args():
 		_run_maps_test()
+	if "--aim" in OS.get_cmdline_user_args():
+		_run_aim_test()
 	if "--smoke-test" in OS.get_cmdline_user_args():
 		_smoke_test = true
 		_run_smoke_test()
@@ -906,4 +914,63 @@ func _run_maps_test() -> void:
 			e.queue_free()
 		await get_tree().create_timer(0.3).timeout
 	print("MAPS done hp=%.0f" % _player.health)
+	get_tree().quit()
+
+
+## Test de la visée des compétences (voir README) : un leurre tout près, une cible au
+## loin. Appui bref : le météore frappe le leurre (ciblage automatique). Touche
+## maintenue en visant la cible : il tombe sur elle.
+func _run_aim_test() -> void:
+	_player._invulnerable_time = 9999.0
+	_player.xp_to_next = 1000000
+	_spawner.max_enemies = 0
+	_weapon.process_mode = Node.PROCESS_MODE_DISABLED
+	_skills.setup("pyro", _player, _weapon, [0, 1])
+	await get_tree().create_timer(0.5).timeout
+	var rig := get_tree().get_first_node_in_group("camera_rig")
+	rig.pitch = deg_to_rad(-15.0)
+	await get_tree().physics_frame
+	var aim: Vector3 = _skills._aim_point(_skills.AIM.meteor)
+	var fwd := Vector3.FORWARD.rotated(Vector3.UP, _player.camera_yaw)
+	var side := fwd.cross(Vector3.UP)
+	for e in get_tree().get_nodes_in_group("enemies"):
+		e.queue_free()
+	var decoy: Node3D = _spawner.spawn_at(_player.global_position + side * 5.0)
+	var target: Node3D = _spawner.spawn_at(aim)
+	for e in [decoy, target]:
+		e.max_health = 1e6
+		e.health = 1e6
+		e.move_speed = 0.0
+	await get_tree().create_timer(1.0).timeout
+	# Appui bref : ciblage automatique (le leurre, plus proche).
+	Input.action_press("skill_1")
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	Input.action_release("skill_1")
+	await get_tree().create_timer(1.6).timeout
+	print("AIM tap decoy_hit=%s target_hit=%s" % [decoy.health < 1e6, target.health < 1e6])
+	decoy.health = 1e6
+	target.health = 1e6
+	_skills.cooldowns[0] = 0.0
+	# Touche maintenue : le cercle suit la caméra, puis le sort part à l'endroit visé.
+	Input.action_press("skill_1")
+	await get_tree().create_timer(0.5).timeout
+	var reticle_ok: bool = is_instance_valid(_skills._reticle) and _skills._reticle.visible
+	var dist: float = _skills._reticle.global_position.distance_to(aim) if reticle_ok else -1.0
+	_save_screenshot("aim_reticle.png")
+	Input.action_release("skill_1")
+	await get_tree().create_timer(1.6).timeout
+	print("AIM hold reticle=%s reticle_to_aim=%.2f aim_dist=%.1f decoy_hit=%s target_hit=%s" % [
+		reticle_ok, dist, aim.distance_to(_player.global_position), decoy.health < 1e6, target.health < 1e6])
+	# Clic droit pendant la visée : annulé, la compétence reste prête.
+	_skills.cooldowns[0] = 0.0
+	Input.action_press("skill_1")
+	await get_tree().create_timer(0.4).timeout
+	Input.action_press("aim_cancel")
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	Input.action_release("aim_cancel")
+	Input.action_release("skill_1")
+	await get_tree().create_timer(0.3).timeout
+	print("AIM cancel ready=%s reticle_hidden=%s" % [_skills.cooldowns[0] <= 0.0, not _skills._reticle.visible])
 	get_tree().quit()

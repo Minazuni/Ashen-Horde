@@ -16,7 +16,7 @@ const DEFS := {
 			{"id": "whirlwind", "name": "Tourbillon", "cooldown": 8.0,
 				"desc": "Trois tours sur lui-même en moins d'une seconde. Chaque tour frappe tous les ennemis autour de lui, avec 30 % d'allonge en plus, pour 2x les dégâts de l'épée."},
 			{"id": "charge", "name": "Charge héroïque", "cooldown": 7.0,
-				"desc": "Fonce droit devant sur une dizaine de mètres, intouchable. Tout ce qu'il traverse subit 3x les dégâts de l'épée et est projeté sur le côté."},
+				"desc": "Fonce droit devant sur une dizaine de mètres, intouchable. Tout ce qu'il traverse subit 3x les dégâts de l'épée et est projeté sur le côté. Maintiens la touche pour choisir la direction."},
 		],
 		[
 			{"id": "bulwark", "name": "Rempart", "cooldown": 14.0,
@@ -30,27 +30,27 @@ const DEFS := {
 			{"id": "volley", "name": "Volée", "cooldown": 7.0,
 				"desc": "Tire 12 carreaux en cercle autour d'elle. Chacun traverse 2 ennemis de plus que d'habitude : idéal quand elle est encerclée."},
 			{"id": "snare", "name": "Piège à loups", "cooldown": 9.0,
-				"desc": "Pose un piège à ses pieds qui se referme un instant plus tard : les ennemis à moins de 4 m sont immobilisés 3 s et subissent 3x les dégâts de l'arbalète."},
+				"desc": "Pose un piège à ses pieds qui se referme un instant plus tard : les ennemis à moins de 4 m sont immobilisés 3 s et subissent 3x les dégâts de l'arbalète. Maintiens la touche pour choisir la zone."},
 		],
 		[
 			{"id": "hunter_eye", "name": "Œil du chasseur", "cooldown": 16.0,
 				"desc": "Pendant 5 s, l'arbalète tire 2,5x plus vite et ses carreaux traversent 2 ennemis de plus. Une aura verte l'entoure."},
 			{"id": "bolt_rain", "name": "Pluie de carreaux", "cooldown": 14.0,
-				"desc": "Pendant 2 s, 12 salves s'abattent autour d'elle (jusqu'à 10 m), chacune infligeant 2,5x les dégâts de l'arbalète dans un rayon de 2,5 m."},
+				"desc": "Pendant 2 s, 12 salves s'abattent autour d'elle (jusqu'à 10 m), chacune infligeant 2,5x les dégâts de l'arbalète dans un rayon de 2,5 m. Maintiens la touche pour choisir la zone."},
 		],
 	],
 	"pyro": [
 		[
 			{"id": "meteor", "name": "Météore", "cooldown": 8.0,
-				"desc": "Une boule de feu tombe du ciel sur l'ennemi le plus proche (jusqu'à 22 m) et explose : 8x les dégâts des braises dans un rayon de 5 m, avec un fort recul."},
+				"desc": "Une boule de feu tombe du ciel sur l'ennemi le plus proche (jusqu'à 22 m) et explose : 8x les dégâts des braises dans un rayon de 5 m, avec un fort recul. Maintiens la touche pour choisir la zone."},
 			{"id": "flame_wave", "name": "Souffle ardent", "cooldown": 6.0,
-				"desc": "Projette un cône de flammes devant elle (8 m, 120°) : 4x les dégâts des braises et un fort recul."},
+				"desc": "Projette un cône de flammes devant elle (8 m, 120°) : 4x les dégâts des braises et un fort recul. Maintiens la touche pour choisir la direction."},
 		],
 		[
 			{"id": "fire_ring", "name": "Anneau de feu", "cooldown": 14.0,
 				"desc": "Un cercle de flammes de 4,5 m l'entoure pendant 5 s et la suit. Il brûle tout ce qui entre, environ 3 fois par seconde (1,2x les dégâts des braises)."},
 			{"id": "meteor_shower", "name": "Pluie de météores", "cooldown": 18.0,
-				"desc": "Cinq météores s'abattent l'un après l'autre sur les ennemis les plus proches : 5x les dégâts des braises chacun, dans un rayon de 4 m."},
+				"desc": "Cinq météores s'abattent l'un après l'autre sur les ennemis les plus proches : 5x les dégâts des braises chacun, dans un rayon de 4 m. Maintiens la touche pour choisir la zone."},
 		],
 	],
 	"warden": [
@@ -72,7 +72,7 @@ const DEFS := {
 			{"id": "knife_fan", "name": "Éventail", "cooldown": 6.0,
 				"desc": "Lance 16 couteaux en cercle autour de lui. Chacun traverse 4 ennemis de plus que d'habitude."},
 			{"id": "death_mark", "name": "Marque mortelle", "cooldown": 8.0,
-				"desc": "Marque les 6 ennemis les plus proches (jusqu'à 20 m). 1,2 s plus tard, chaque marque explose : 6x les dégâts des couteaux."},
+				"desc": "Marque les 6 ennemis les plus proches (jusqu'à 20 m). 1,2 s plus tard, chaque marque explose : 6x les dégâts des couteaux. Maintiens la touche pour choisir la zone."},
 		],
 		[
 			{"id": "veil", "name": "Voile spectral", "cooldown": 15.0,
@@ -100,7 +100,7 @@ const DEFS := {
 			{"id": "soul_burst", "name": "Gerbe d'âmes", "cooldown": 7.0,
 				"desc": "Libère 14 âmes en cercle autour d'elle. Elles traquent les ennemis et traversent un ennemi de plus que d'habitude."},
 			{"id": "bone_spikes", "name": "Ossuaire", "cooldown": 8.0,
-				"desc": "Des pointes d'os jaillissent sous les 6 ennemis les plus proches (jusqu'à 18 m) : 4x les dégâts des âmes dans un rayon de 2 m."},
+				"desc": "Des pointes d'os jaillissent sous les 6 ennemis les plus proches (jusqu'à 18 m) : 4x les dégâts des âmes dans un rayon de 2 m. Maintiens la touche pour choisir la zone."},
 		],
 		[
 			{"id": "life_drain", "name": "Siphon de vie", "cooldown": 15.0,
@@ -111,6 +111,22 @@ const DEFS := {
 	],
 }
 const ACTIONS := ["skill_1", "skill_2"]
+## Compétences qu'on peut viser : touche maintenue, un cercle au sol montre où elles
+## tomberont (souris gauche/droite : direction, haut/bas : distance), relâcher lance.
+## Un appui bref garde le ciblage automatique. range : portée max ; radius : cercle ;
+## dir : seule la direction compte (souffle, charge), cercle au bout de la portée.
+const AIM := {
+	"meteor": {"range": 24.0, "radius": 5.0},
+	"meteor_shower": {"range": 24.0, "radius": 6.0},
+	"snare": {"range": 16.0, "radius": 4.0},
+	"bolt_rain": {"range": 18.0, "radius": 7.0},
+	"bone_spikes": {"range": 18.0, "radius": 7.0},
+	"death_mark": {"range": 20.0, "radius": 8.0},
+	"flame_wave": {"range": 8.0, "radius": 2.5, "dir": true},
+	"charge": {"range": 10.0, "radius": 1.5, "dir": true},
+}
+## Durée d'appui au-delà de laquelle on vise (en dessous : lancer automatique).
+const AIM_HOLD := 0.18
 
 var skills: Array = []
 var cooldowns: Array[float] = [0.0, 0.0]
@@ -132,6 +148,11 @@ var twin := false
 var _haste_token := 0
 var _player: CharacterBody3D
 var _weapon: Node3D
+## Visée en cours : emplacement maintenu (-1 : aucun), durée d'appui, point visé.
+var _aiming := -1
+var _aim_time := 0.0
+var _aim_at: Variant = null
+var _reticle: Node3D
 
 
 func setup(class_id: String, player: CharacterBody3D, weapon: Node3D, choice := [0, 0]) -> void:
@@ -153,10 +174,19 @@ func _physics_process(delta: float) -> void:
 	for i in cooldowns.size():
 		cooldowns[i] = maxf(cooldowns[i] - delta * tick_mult, 0.0)
 	if _player == null or _player.is_dead or _player.frozen:
+		if _aiming >= 0:
+			_end_aim()
+		return
+	if _aiming >= 0:
+		_update_aim(delta)
 		return
 	for i in ACTIONS.size():
 		if Input.is_action_just_pressed(ACTIONS[i]):
-			use(i)
+			if i < skills.size() and AIM.has(skills[i].id) and cooldowns[i] <= 0.0:
+				_aiming = i
+				_aim_time = 0.0
+			else:
+				use(i)
 
 
 ## Lance la compétence `i` si elle est prête. Renvoie vrai si elle est partie.
@@ -168,9 +198,12 @@ func use(i: int) -> bool:
 	Sound.play("skill")
 	if twin or (echo_chance > 0.0 and randf() < echo_chance):
 		var id: String = skills[i].id
+		var aim: Variant = _aim_at
 		_after(0.45, func() -> void:
 			if not _player.is_dead:
-				_cast(id))
+				_aim_at = aim
+				_cast(id)
+				_aim_at = null)
 	used.emit(i)
 	return true
 
@@ -320,7 +353,9 @@ func _hunter_eye() -> void:
 func _meteor() -> void:
 	var targets: Array = _weapon._find_nearest_enemies(1, 22.0)
 	var at: Vector3
-	if targets.is_empty():
+	if _aim_at != null:
+		at = _aim_at
+	elif targets.is_empty():
 		at = _player.global_position + _forward() * 6.0
 	else:
 		at = targets[0].global_position
@@ -474,6 +509,7 @@ func _main() -> Node:
 # ---------- Chevalier (variantes) ----------
 
 func _charge() -> void:
+	_face_aim()
 	var dir := _forward()
 	_player._dash_dir = dir
 	_player._dash_time = 0.36
@@ -507,7 +543,7 @@ func _war_cry() -> void:
 # ---------- Rôdeuse (variantes) ----------
 
 func _snare() -> void:
-	var at := _player.global_position
+	var at: Vector3 = _player.global_position if _aim_at == null else _aim_at
 	_boom(at, 1.2, Color(0.6, 1.0, 0.35), 0.1, 0.5)
 	_after(0.5, func() -> void:
 		_slow(at, 4.0, 0.0, 3.0)
@@ -518,12 +554,17 @@ func _snare() -> void:
 
 func _bolt_rain() -> void:
 	_gesture("2H_Ranged_Shoot", 2.5)
+	var aimed: Variant = _aim_at
 	for k in 12:
 		_after(0.17 * k, func() -> void:
 			if _player.is_dead:
 				return
 			var a := randf() * TAU
-			var at := _player.global_position + Vector3(cos(a), 0.0, sin(a)) * randf_range(2.0, 10.0)
+			var at: Vector3
+			if aimed == null:
+				at = _player.global_position + Vector3(cos(a), 0.0, sin(a)) * randf_range(2.0, 10.0)
+			else:
+				at = aimed + Vector3(cos(a), 0.0, sin(a)) * randf_range(0.0, 6.0)
 			_hit_radius(at, 2.5, _dmg() * 2.5, 6.0)
 			_boom(at, 2.5, Color(0.6, 1.0, 0.35), 0.4, 0.4))
 
@@ -531,6 +572,7 @@ func _bolt_rain() -> void:
 # ---------- Pyromancienne (variantes) ----------
 
 func _flame_wave() -> void:
+	_face_aim()
 	_gesture("Spellcast_Shoot", 2.2)
 	_hit_cone(8.0, 120.0, _dmg() * 4.0, 16.0)
 	_boom(_player.global_position + _forward() * 4.0, 4.0, Color(1.0, 0.5, 0.15), 0.3, 0.45)
@@ -539,7 +581,8 @@ func _flame_wave() -> void:
 
 func _meteor_shower() -> void:
 	_gesture("Spellcast_Raise", 2.0)
-	var targets: Array = _weapon._find_nearest_enemies(5, 24.0)
+	var aimed: Variant = _aim_at
+	var targets: Array = _weapon._find_nearest_enemies(5, 24.0) if aimed == null else _enemies_near(aimed, 5, 6.0)
 	for k in 5:
 		_after(0.3 * k, func() -> void:
 			if _player.is_dead:
@@ -549,7 +592,8 @@ func _meteor_shower() -> void:
 				at = targets[k].global_position
 			else:
 				var a := randf() * TAU
-				at = _player.global_position + Vector3(cos(a), 0.0, sin(a)) * randf_range(3.0, 9.0)
+				var c: Vector3 = _player.global_position if aimed == null else aimed
+				at = c + Vector3(cos(a), 0.0, sin(a)) * (randf_range(3.0, 9.0) if aimed == null else randf_range(0.0, 5.0))
 			_meteor_at(at, 4.0, 5.0))
 
 
@@ -574,7 +618,7 @@ func _anchor() -> void:
 
 func _death_mark() -> void:
 	_gesture("Throw", 2.4)
-	var targets: Array = _weapon._find_nearest_enemies(6, 20.0)
+	var targets: Array = _weapon._find_nearest_enemies(6, 20.0) if _aim_at == null else _enemies_near(_aim_at, 6, 8.0)
 	for t in targets:
 		_boom(t.global_position + Vector3.UP * 2.0, 0.5, Color(0.5, 0.75, 1.0), 1.0, 0.6)
 	_after(1.2, func() -> void:
@@ -647,9 +691,20 @@ func _soul_burst() -> void:
 
 func _bone_spikes() -> void:
 	_gesture("Spellcast_Long", 2.2)
-	var targets: Array = _weapon._find_nearest_enemies(6, 18.0)
-	for k in targets.size():
-		var at: Vector3 = targets[k].global_position
+	var spots: Array = []
+	if _aim_at == null:
+		for t in _weapon._find_nearest_enemies(6, 18.0):
+			spots.append(t.global_position)
+	else:
+		# Visé : sous les ennemis proches du cercle, et le reste au hasard dedans.
+		for t in _enemies_near(_aim_at, 6, 7.0):
+			spots.append(t.global_position)
+		spots.append(_aim_at)
+		while spots.size() < 6:
+			var a := randf() * TAU
+			spots.append(_aim_at + Vector3(cos(a), 0.0, sin(a)) * randf_range(1.5, 6.0))
+	for k in spots.size():
+		var at: Vector3 = spots[k]
 		_after(0.08 * k, func() -> void:
 			_hit_radius(at, 2.0, _dmg() * 4.0, 5.0)
 			_boom(at, 2.0, Color(0.85, 0.9, 0.8), 0.9, 0.5))
@@ -673,3 +728,122 @@ func _grave_chill() -> void:
 	_slow(_player.global_position, 12.0, 0.3, 5.0)
 	_boom(_player.global_position, 12.0, Color(0.55, 0.85, 1.0), 0.08, 0.35)
 	_shake(0.3)
+
+
+# ---------- visée (touche maintenue) ----------
+
+func _update_aim(delta: float) -> void:
+	var i := _aiming
+	_aim_time += delta
+	var def: Dictionary = AIM.get(skills[i].id, {})
+	if Input.is_action_just_pressed("aim_cancel") or def.is_empty():
+		_end_aim()
+		return
+	var point := _aim_point(def)
+	if _aim_time >= AIM_HOLD:
+		_show_reticle(point, def.radius * (1.0 if def.get("dir", false) else area_mult))
+		# Le personnage se tourne déjà vers l'endroit visé.
+		var to := point - _player.global_position
+		to.y = 0.0
+		if to.length() > 0.3 and _player.has_method("face_direction"):
+			_player.face_direction(to.normalized())
+	if Input.is_action_pressed(ACTIONS[i]):
+		return
+	# Relâché : appui bref = ciblage automatique, sinon à l'endroit visé.
+	if _aim_time >= AIM_HOLD:
+		_aim_at = point
+	use(i)
+	_aim_at = null
+	_end_aim()
+
+
+func _end_aim() -> void:
+	_aiming = -1
+	if is_instance_valid(_reticle):
+		_reticle.visible = false
+
+
+## Point visé : devant la caméra ; lever la souris éloigne le cercle, la baisser le
+## rapproche (de 2 m à la portée de la compétence). Posé sur le relief.
+func _aim_point(def: Dictionary) -> Vector3:
+	var rig := get_tree().get_first_node_in_group("camera_rig")
+	var yaw: float = _player.camera_yaw
+	var dist: float = def.range
+	if rig and not def.get("dir", false):
+		var t := inverse_lerp(deg_to_rad(rig.min_pitch_deg), deg_to_rad(-5.0), rig.pitch)
+		dist = lerpf(2.0, def.range, clampf(t, 0.0, 1.0))
+	var p: Vector3 = _player.global_position + Vector3.FORWARD.rotated(Vector3.UP, yaw) * dist
+	p.x = clampf(p.x, -84.0, 84.0)
+	p.z = clampf(p.z, -84.0, 84.0)
+	return Terrain.on_ground(p)
+
+
+## Tourne le personnage vers le point visé (souffle, charge) avant de lancer.
+func _face_aim() -> void:
+	if _aim_at == null:
+		return
+	var to: Vector3 = _aim_at - _player.global_position
+	to.y = 0.0
+	if to.length() < 0.1:
+		return
+	to = to.normalized()
+	_player.get_node("Visual").rotation.y = atan2(-to.x, -to.z)
+	if _player.has_method("face_direction"):
+		_player.face_direction(to)
+
+
+## Les `count` ennemis les plus proches de `point`, à moins de `radius` m.
+func _enemies_near(point: Vector3, count: int, radius: float) -> Array:
+	var list: Array = []
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		var d := Vector2(enemy.global_position.x - point.x, enemy.global_position.z - point.z).length()
+		if d <= radius * area_mult:
+			list.append([d, enemy])
+	list.sort_custom(func(a, b): return a[0] < b[0])
+	var result: Array = []
+	for k in mini(count, list.size()):
+		result.append(list[k][1])
+	return result
+
+
+## Cercle de visée : anneau lumineux et disque pâle, couché sur la pente.
+func _show_reticle(point: Vector3, radius: float) -> void:
+	if not is_instance_valid(_reticle):
+		_reticle = Node3D.new()
+		var ring := MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.93
+		torus.outer_radius = 1.0
+		torus.rings = 48
+		torus.ring_segments = 4
+		ring.mesh = torus
+		ring.material_override = _reticle_mat(Color(1.0, 0.82, 0.4, 0.9))
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_reticle.add_child(ring)
+		var disc := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 1.0
+		cyl.bottom_radius = 1.0
+		cyl.height = 0.01
+		cyl.radial_segments = 40
+		disc.mesh = cyl
+		disc.material_override = _reticle_mat(Color(1.0, 0.75, 0.3, 0.16))
+		disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_reticle.add_child(disc)
+		get_tree().current_scene.add_child(_reticle)
+	_reticle.visible = true
+	var up := Terrain.normal(point.x, point.z)
+	var side := up.cross(Vector3.FORWARD).normalized()
+	var pulse := 1.0 + sin(_aim_time * 8.0) * 0.03
+	_reticle.global_transform = Transform3D(Basis(side, up, side.cross(up)).orthonormalized().scaled(Vector3.ONE * radius * pulse),
+			point + up * 0.08)
+
+
+func _reticle_mat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = c
+	m.no_depth_test = true
+	m.render_priority = 2
+	return m

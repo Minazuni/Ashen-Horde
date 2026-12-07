@@ -22,6 +22,12 @@ func _ready() -> void:
 		var click := InputEventMouseButton.new()
 		click.button_index = MOUSE_BUTTON_LEFT
 		InputMap.action_add_event("attack", click)
+	# Clic droit : annule la visée d'une compétence (touche E ou R maintenue).
+	if not InputMap.has_action("aim_cancel"):
+		InputMap.add_action("aim_cancel")
+		var right := InputEventMouseButton.new()
+		right.button_index = MOUSE_BUTTON_RIGHT
+		InputMap.action_add_event("aim_cancel", right)
 
 
 func _add_action(action: StringName, keys: Array) -> void:
