@@ -9,6 +9,7 @@ const Explosion := preload("res://scripts/explosion.gd")
 const Skills := preload("res://scripts/skills.gd")
 const Equipment := preload("res://scripts/equipment.gd")
 const NetGame := preload("res://scripts/net_game.gd")
+const DeathFeast := preload("res://scripts/death_feast.gd")
 const BUFF_DURATION := 8.0
 const HEART_HEAL := 30.0
 const BOMB_RADIUS := 8.0
@@ -201,6 +202,12 @@ func show_game_over() -> void:
 	_hud.show_game_over(elapsed, kills, _player.level, unlocked, _zones.zone)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = true
+	# Les morts-vivants viennent s'acharner sur le corps derrière le menu.
+	if not has_node("DeathFeast"):
+		var feast := DeathFeast.new()
+		feast.name = "DeathFeast"
+		add_child(feast)
+		feast.start(_player, get_node_or_null("CameraRig"))
 
 
 func _return_to_menu() -> void:

@@ -85,12 +85,76 @@ func update_xp(xp: int, needed: int, level: int) -> void:
 func show_game_over(elapsed: float, kills: int, level: int, unlocked: Array = [], zone := 1) -> void:
 	is_over = true
 	_hide_levelup()
-	var text := "TU AS SUCCOMBÉ\n\n%s  ·  zone %d  ·  niveau %d  ·  %d abattus" % [_format_time(elapsed), zone, level, kills]
+	if is_paused:
+		toggle_pause()
+	_game_over.visible = false
+	_build_death_menu(elapsed, kills, level, unlocked, zone)
+
+
+## Menu de mort : le haut de l'écran reste dégagé pour voir les morts-vivants
+## s'acharner sur le corps (death_feast.gd) ; titre, bilan et boutons en bas.
+func _build_death_menu(elapsed: float, kills: int, level: int, unlocked: Array, zone: int) -> void:
+	var root := Control.new()
+	root.name = "DeathMenu"
+	add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	# Voile rouge sombre sur les bords, noir vers le bas pour lire le texte.
+	var shade := TextureRect.new()
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.15, 0.0, 0.0, 0.35))
+	grad.set_color(1, Color(0.0, 0.0, 0.0, 0.92))
+	grad.add_point(0.45, Color(0.08, 0.0, 0.0, 0.1))
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.fill_from = Vector2(0.5, 0.0)
+	tex.fill_to = Vector2(0.5, 1.0)
+	shade.texture = tex
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var box := VBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_END
+	box.add_theme_constant_override("separation", 10)
+	root.add_child(box)
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.offset_bottom = -48
+
+	var title := _label("TU AS SUCCOMBÉ", 54, BLOOD.lightened(0.15))
+	title.add_theme_constant_override("outline_size", 12)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var sub := _label("La horde se repaît de ta dépouille…", 18, BONE_DIM)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(sub)
+	var stats := _label("%s  ·  zone %d  ·  niveau %d  ·  %d abattus" % [_format_time(elapsed), zone, level, kills], 22, BONE)
+	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(stats)
 	for class_name_text in unlocked:
-		text += "\n\nDébloqué — %s" % class_name_text
-	text += "\n\nR pour te relever     ·     Échap pour revenir au menu"
-	_game_over.text = text
-	_game_over.visible = true
+		var l := _label("Débloqué — %s" % class_name_text, 20, GOLD)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(l)
+
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 20)
+	box.add_child(buttons)
+	var again := _menu_button("Se relever  (R)")
+	again.pressed.connect(func(): restart_requested.emit())
+	buttons.add_child(again)
+	var menu := _menu_button("Retour au menu  (Échap)")
+	menu.pressed.connect(func(): menu_requested.emit())
+	buttons.add_child(menu)
+
+	# Apparition lente : on voit d'abord le corps tomber et la horde approcher.
+	root.modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_interval(0.6)
+	tw.tween_property(root, "modulate:a", 1.0, 1.4)
+	tw.tween_callback(again.grab_focus)
 
 
 ## Affiche le choix d'améliorations (cartes animées, voir levelup_menu.gd).
