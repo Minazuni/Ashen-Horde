@@ -7,8 +7,10 @@ config_version=5
 
 config/name="Ashen Horde"
 config/description="Survivor roguelite original en 3D (titre de travail)."
-run/main_scene="res://scenes/title.tscn"
+run/main_scene="res://scenes/boot.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
+config/icon="res://icon.png"
+config/windows_native_icon="res://icon.ico"
 
 [autoload]
 
@@ -17,6 +19,7 @@ GameData="*res://scripts/autoload/game_data.gd"
 Sound="*res://scripts/autoload/sound.gd"
 Net="*res://scripts/autoload/net.gd"
 Vat="*res://scripts/autoload/vat.gd"
+PerfOverlay="*res://scripts/autoload/perf_overlay.gd"
 
 [display]
 

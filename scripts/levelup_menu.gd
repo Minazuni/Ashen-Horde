@@ -105,7 +105,7 @@ func _ready() -> void:
 		_reroll_button.add_theme_stylebox_override(state, _box(Color(0.07, 0.06, 0.05, 0.95), border, 1))
 	_reroll_button.pressed.connect(reroll)
 	bottom.add_child(_reroll_button)
-	bottom.add_child(_label("Clic ou touches 1, 2, 3", 14, BONE_DIM))
+	bottom.add_child(_label("Clique sur une carte pour la prendre", 14, BONE_DIM))
 
 
 func _process(_delta: float) -> void:
@@ -152,8 +152,8 @@ func open(level: int, options: Array, levels: Dictionary, rerolls: int) -> void:
 	var spin := create_tween().set_loops()
 	spin.tween_property(_rays, "rotation", TAU, 40.0).from(0.0)
 	_loops.append(spin)
-	if not _faces.is_empty():
-		_faces[0].grab_focus()
+	# Aucun focus clavier : les cartes se prennent à la souris uniquement.
+	get_viewport().gui_release_focus()
 
 
 func _play_intro() -> void:
@@ -297,7 +297,8 @@ func _card(i: int, o: Dictionary, levels: Dictionary) -> Control:
 	var face := Button.new()
 	face.size = CARD
 	face.clip_contents = true
-	face.focus_mode = Control.FOCUS_ALL
+	# Pas de focus clavier : Espace ou Entrée ne doivent pas prendre une carte par erreur.
+	face.focus_mode = Control.FOCUS_NONE
 	slot.add_child(face)
 	var width := {"bronze": 1, "silver": 2, "gold": 2, "diamond": 3}.get(rarity, 1) as int
 	var bg := Color(0.075, 0.065, 0.055).lerp(color, 0.05 if rarity == "bronze" else 0.1)

@@ -32,6 +32,7 @@ const REFERENCE_CAP := 110
 const HP_STEP := 45.0
 const HP_ACCEL := 600.0
 var _cap := 60
+var _quality := 3
 ## Faux dès qu'un test impose son plafond (max_enemies = …).
 var auto_cap := true
 var max_enemies: int:
@@ -86,9 +87,15 @@ var _player: Node3D
 
 func _ready() -> void:
 	add_to_group("spawner")
-	density = float(REFERENCE_CAP) / ENEMY_CAPS[GameData.graphics_quality()]
-	_update_cap()
+	apply_quality(GameData.graphics_quality())
 	_player = get_tree().get_first_node_in_group("player")
+
+
+## Nombre d'ennemis à l'écran selon la qualité graphique (changeable en partie).
+func apply_quality(q: int) -> void:
+	_quality = q
+	density = float(REFERENCE_CAP) / ENEMY_CAPS[q]
+	_update_cap()
 
 
 ## Plafond du moment : qualité graphique, temps écoulé et nombre de joueurs.
@@ -97,7 +104,7 @@ func _update_cap() -> void:
 		return
 	var t := CAP_START + (CAP_END - CAP_START) * minf(elapsed / CAP_RAMP, 1.0)
 	var players := 1.0 + CAP_PER_PLAYER * (Net.player_count() - 1)
-	_cap = roundi(ENEMY_CAPS[GameData.graphics_quality()] * t * players)
+	_cap = roundi(ENEMY_CAPS[_quality] * t * players)
 
 
 ## Vie gagnée avec le temps (avant les multiplicateurs de zone).

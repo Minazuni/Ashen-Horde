@@ -3,9 +3,30 @@ extends Node3D
 ## Le décor de l'arène tourne lentement en fond.
 
 const UI := preload("res://scripts/ui_style.gd")
+const SettingsMenu := preload("res://scripts/settings_menu.gd")
+var _settings: Control
 const GAME_SCENE := "res://scenes/main.tscn"
+const CharacterModel := preload("res://scripts/character_model.gd")
+const ModelStyle := preload("res://scripts/model_style.gd")
+const Terrain := preload("res://scripts/terrain.gd")
+const SKELETON_MODEL := "res://assets/models/kaykit/skeletons/%s.glb"
+const PROP_MODEL := "res://assets/models/kaykit/halloween/%s.gltf"
+## Horde du menu d'accueil, autour du héros (placé en 0, 0) : modèle, x, z, échelle.
+const HORDE := [
+	["Skeleton_Warrior", 1.6, -1.8, 0.8], ["Skeleton_Minion", 2.4, -0.4, 0.72],
+	["Skeleton_Mage", 3.0, -3.0, 0.74], ["Skeleton_Rogue", -1.6, -2.4, 0.72],
+	["Skeleton_Minion", -2.7, -4.0, 0.72], ["Skeleton_Warrior", 0.6, -4.8, 0.8],
+	["Skeleton_Minion", 4.0, -5.2, 0.72], ["Skeleton_Rogue", -0.8, -6.8, 0.72],
+	["Skeleton_Minion", 2.3, -7.6, 0.72], ["Skeleton_Mage", -3.6, -7.0, 0.74],
+]
+const HORDE_EYES := Color(1.0, 0.42, 0.12)
 
 var _orbit := 0.6
+var _time := 0.0
+## 1 = plan fixe du menu d'accueil, 0 = caméra qui tourne autour du héros.
+var _menu_blend := 1.0
+var _horde: Node3D
+var _lantern: OmniLight3D
 var _main_view: Control
 var _class_view: Control
 var _challenge_view: Control
@@ -29,11 +50,18 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = false
 	Sound.music("menu")
+	_build_horde()
 	_main_view = _build_main_view()
 	_class_view = _build_class_view()
 	_challenge_view = _build_challenge_view()
 	_codex_view = _build_codex_view()
 	_mp_view = _build_mp_view()
+	_settings = SettingsMenu.new()
+	_ui.add_child(_settings)
+	_settings.closed.connect(func() -> void:
+		var b := _main_view.find_child("Settings", true, false) as Button
+		if b and _main_view.visible:
+			b.grab_focus())
 	_show(_mp_view if Net.active or Net.last_error != "" else _main_view)
 	_update_knight_look(GameData.selected_class)
 	if "--smoke-test" in OS.get_cmdline_user_args():
@@ -51,8 +79,23 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_orbit += delta * 0.06
-	var pos := Vector3(sin(_orbit) * 9.0, 3.2, cos(_orbit) * 9.0)
-	_camera.look_at_from_position(pos, Vector3(0, 1.4, 0))
+	_time += delta
+	var orbit_pos := Vector3(sin(_orbit) * 9.0, 3.2, cos(_orbit) * 9.0)
+	var orbit_target := Vector3(0, 1.4, 0)
+	# Menu d'accueil : plan fixe, bas et proche, le héros à droite face à la horde
+	# (le menu occupe la gauche). Léger balancement pour garder la scène vivante.
+	var ground := Terrain.height(0.0, 0.0)
+	var menu_pos := Vector3(-0.9 + sin(_time * 0.25) * 0.12, ground + 1.2 + sin(_time * 0.18) * 0.04, 6.6)
+	var menu_target := Vector3(-1.9, ground + 1.05, -1.0)
+	var goal := 1.0 if _main_view.visible else 0.0
+	_menu_blend = move_toward(_menu_blend, goal, delta * 1.6)
+	var k := smoothstep(0.0, 1.0, _menu_blend)
+	_camera.fov = lerpf(55.0, 40.0, k)
+	_camera.look_at_from_position(orbit_pos.lerp(menu_pos, k), orbit_target.lerp(menu_target, k))
+	if _horde:
+		_horde.visible = k > 0.5
+		if _lantern:
+			_lantern.light_energy = 2.6 + sin(_time * 9.0) * 0.18 + sin(_time * 23.0) * 0.1
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -87,83 +130,6 @@ func _first_button(node: Node) -> Button:
 	return null
 
 
-## Réglage du volume au pour cent près : un curseur de 0 à 100 %, appliqué en direct
-## et gardé dans la sauvegarde quand on le relâche.
-func _volume_slider(label: String, key: String) -> Control:
-	var panel := PanelContainer.new()
-	var style := UI.box_style(Color(0.09, 0.08, 0.07, 0.95), Color(0.25, 0.2, 0.14))
-	style.content_margin_left = 14
-	style.content_margin_right = 14
-	style.content_margin_top = 6
-	style.content_margin_bottom = 8
-	panel.add_theme_stylebox_override("panel", style)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 2)
-	panel.add_child(col)
-	var head := HBoxContainer.new()
-	col.add_child(head)
-	var name_label := UI.label(label, 16, UI.BONE)
-	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(name_label)
-	var value_label := UI.label("", 16, UI.GOLD)
-	head.add_child(value_label)
-
-	var slider := HSlider.new()
-	slider.min_value = 0
-	slider.max_value = 100
-	slider.step = 1
-	slider.value = roundi(float(GameData.data.get(key, 0.7)) * 100.0)
-	slider.custom_minimum_size = Vector2(0, 22)
-	var track := StyleBoxFlat.new()
-	track.bg_color = Color(0.2, 0.17, 0.13)
-	track.set_corner_radius_all(3)
-	track.content_margin_top = 3
-	track.content_margin_bottom = 3
-	var fill := track.duplicate() as StyleBoxFlat
-	fill.bg_color = UI.BRONZE
-	var fill_hot := track.duplicate() as StyleBoxFlat
-	fill_hot.bg_color = UI.GOLD
-	slider.add_theme_stylebox_override("slider", track)
-	slider.add_theme_stylebox_override("grabber_area", fill)
-	slider.add_theme_stylebox_override("grabber_area_highlight", fill_hot)
-	slider.add_theme_icon_override("grabber", _knob(UI.BONE))
-	slider.add_theme_icon_override("grabber_highlight", _knob(UI.GOLD))
-	col.add_child(slider)
-
-	var show_value := func(v: float) -> void:
-		value_label.text = "coupé" if v <= 0.0 else "%d %%" % roundi(v)
-		value_label.add_theme_color_override("font_color", UI.BONE_DIM if v <= 0.0 else UI.GOLD)
-	show_value.call(slider.value)
-	slider.value_changed.connect(func(v: float) -> void:
-		GameData.data[key] = v / 100.0
-		Sound.apply_volumes()
-		show_value.call(v))
-	slider.drag_ended.connect(func(_changed: bool) -> void:
-		GameData.save_data()
-		Sound.play("click"))
-	# Clavier / molette : pas de drag_ended, on sauvegarde en quittant le curseur.
-	slider.focus_exited.connect(func() -> void: GameData.save_data())
-	return panel
-
-
-## Bouton rond du curseur de volume.
-func _knob(color: Color) -> ImageTexture:
-	var s := 16
-	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
-	var c := Vector2(s, s) * 0.5 - Vector2(0.5, 0.5)
-	for y in s:
-		for x in s:
-			var d := Vector2(x, y).distance_to(c)
-			if d <= s * 0.5 - 0.5:
-				img.set_pixel(x, y, color if d < s * 0.5 - 2.5 else color.darkened(0.45))
-	return ImageTexture.create_from_image(img)
-
-
-func _cycle_graphics() -> void:
-	GameData.set_graphics_quality((GameData.graphics_quality() + 1) % GameData.GRAPHICS_LEVELS.size())
-	get_tree().reload_current_scene()
-
-
 func _start_game(class_id: String) -> void:
 	GameData.selected_class = class_id
 	GameData.reset_run_maps()
@@ -186,72 +152,162 @@ func _full_rect() -> Control:
 
 # ---------- menu principal ----------
 
+## Horde de squelettes aux yeux de braise autour du héros, une lanterne et des
+## bougies : le tableau du menu d'accueil (caché quand la caméra tourne).
+func _build_horde() -> void:
+	_horde = Node3D.new()
+	_horde.name = "Horde"
+	add_child(_horde)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for h in HORDE:
+		var sk: Node3D = CharacterModel.new()
+		_horde.add_child(sk)
+		sk.setup(SKELETON_MODEL % h[0], h[3], "undead")
+		sk.position = Vector3(h[1], Terrain.height(h[1], h[2]), h[2])
+		# Tournés vers le héros, avec un léger écart pour casser l'alignement.
+		sk.look_at(Vector3(0, sk.position.y, 0) + Vector3(rng.randf_range(-1.2, 1.2), 0, rng.randf_range(0.5, 2.0)))
+		for mi in sk.model.find_children("*_Eyes", "MeshInstance3D", true, false):
+			for s in mi.mesh.get_surface_count():
+				mi.set_surface_override_material(s, ModelStyle.eye_material(HORDE_EYES))
+		sk.play("Idle", 0.0, rng.randf_range(0.8, 1.1))
+		if sk.anim:
+			sk.anim.seek(rng.randf_range(0.0, 2.0), true)
+	for p in [["candle_triple", -0.9, 0.9, 0.0, 0.55], ["gravestone", -2.4, -1.2, 20.0, 1.0]]:
+		var prop: Node3D = (load(PROP_MODEL % p[0]) as PackedScene).instantiate()
+		_horde.add_child(prop)
+		prop.position = Vector3(p[1], Terrain.height(p[1], p[2]), p[2])
+		prop.rotation_degrees.y = p[3]
+		prop.scale = Vector3.ONE * p[4]
+		ModelStyle.apply(prop, "prop")
+	# Lumière chaude des bougies sur le héros, contre la lune froide.
+	_lantern = OmniLight3D.new()
+	_lantern.light_color = Color(1.0, 0.55, 0.22)
+	_lantern.omni_range = 6.0
+	_lantern.shadow_enabled = true
+	_lantern.position = Vector3(-0.9, Terrain.height(-0.9, 1.0) + 1.1, 1.4)
+	_horde.add_child(_lantern)
+
+
 func _build_main_view() -> Control:
 	var root := _full_rect()
+	# Voiles sombres : à gauche sous le menu, en bas sous les statistiques.
+	var left := UI.scrim(PackedFloat32Array([0.0, 0.3, 0.55, 0.72]), PackedFloat32Array([0.95, 0.85, 0.25, 0.0]))
+	root.add_child(left)
+	left.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var bottom := UI.scrim(PackedFloat32Array([0.0, 1.0]), PackedFloat32Array([0.92, 0.0]), true)
+	root.add_child(bottom)
+	bottom.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	bottom.offset_top = -170
+	# Braises sur la moitié droite, autour du héros.
+	var ember_zone := Control.new()
+	ember_zone.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(ember_zone)
+	ember_zone.anchor_left = 0.45
+	ember_zone.anchor_right = 1.0
+	ember_zone.anchor_bottom = 1.0
+	UI.attach_embers(ember_zone)
+
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
+	box.add_theme_constant_override("separation", 6)
 	root.add_child(box)
 	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	box.offset_left = 90
-	box.offset_top = -290
+	box.offset_left = 96
+	box.offset_top = -280
 	box.offset_bottom = 250
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
 
-	box.add_child(UI.label("ASHEN HORDE", 84, UI.GOLD))
-	box.add_child(UI.label("Survis à la nuit sans fin", 22, UI.BONE_DIM))
+	box.add_child(UI.serif_label("SURVIVOR ROGUELITE", 14, UI.BONE_DIM, 600, 7))
+	var title := UI.serif_label("ASHEN\nHORDE", 80, UI.GOLD, 900, 3)
+	title.add_theme_constant_override("line_spacing", -18)
+	title.add_theme_color_override("font_shadow_color", Color(UI.EMBER, 0.35))
+	title.add_theme_constant_override("shadow_outline_size", 18)
+	box.add_child(title)
+	var tag_row := HBoxContainer.new()
+	tag_row.add_theme_constant_override("separation", 14)
+	box.add_child(tag_row)
+	var rule := ColorRect.new()
+	rule.color = UI.BRONZE
+	rule.custom_minimum_size = Vector2(52, 1)
+	rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tag_row.add_child(rule)
+	tag_row.add_child(UI.serif_label("Survis à la nuit sans fin", 23, UI.BONE, 400, 0, true))
 	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 14)
+	spacer.custom_minimum_size = Vector2(0, 30)
 	box.add_child(spacer)
-	# Boutons à largeur fixe : ils ne s'étirent pas sous le titre (le héros reste visible).
+	# Entrées à largeur fixe : elles ne s'étirent pas vers le héros.
 	var menu := VBoxContainer.new()
-	menu.add_theme_constant_override("separation", 10)
+	menu.add_theme_constant_override("separation", 2)
 	menu.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	menu.custom_minimum_size = Vector2(330, 0)
 	box.add_child(menu)
 
-	var play := UI.button("Commencer")
+	var play := UI.menu_item("Commencer")
 	play.pressed.connect(func(): _show(_class_view))
 	menu.add_child(play)
-	var multi := UI.button("Multijoueur")
+	var multi := UI.menu_item("Multijoueur")
 	multi.pressed.connect(func(): _show(_mp_view))
 	menu.add_child(multi)
-	var challenges := UI.button("Défis")
+	var challenges := UI.menu_item("Défis")
 	challenges.pressed.connect(func(): _show(_challenge_view))
 	menu.add_child(challenges)
-	var codex := UI.button("Bénédictions")
+	var codex := UI.menu_item("Bénédictions")
 	codex.pressed.connect(func(): _show(_codex_view))
 	menu.add_child(codex)
-	var graphics := UI.button("Graphismes : %s" % GameData.GRAPHICS_LEVELS[GameData.graphics_quality()])
-	graphics.pressed.connect(_cycle_graphics)
-	menu.add_child(graphics)
-	var attack := UI.button("")
-	var attack_text := func() -> void:
-		attack.text = "Attaque : %s" % ("automatique" if GameData.data.get("auto_attack", false) else "manuelle (clic)")
-	attack_text.call()
-	attack.pressed.connect(func() -> void:
-		GameData.data["auto_attack"] = not GameData.data.get("auto_attack", false)
-		GameData.save_data()
-		attack_text.call())
-	menu.add_child(attack)
-	var sound_row := HBoxContainer.new()
-	sound_row.add_theme_constant_override("separation", 8)
-	menu.add_child(sound_row)
-	for pair in [["Musique", "music_volume"], ["Effets", "sfx_volume"]]:
-		var vol := _volume_slider(pair[0], pair[1])
-		vol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sound_row.add_child(vol)
-	var quit := UI.button("Quitter")
+	# Graphismes, attaque, volumes, souris et touches (settings_menu.gd).
+	var settings := UI.menu_item("Paramètres")
+	settings.name = "Settings"
+	settings.pressed.connect(func(): _settings.open())
+	menu.add_child(settings)
+	var quit := UI.menu_item("Quitter", UI.BONE_DIM)
 	quit.pressed.connect(func(): get_tree().quit())
 	menu.add_child(quit)
 
+	# Statistiques en colonnes, en bas à gauche.
 	var d := GameData.data
-	var stats := UI.label("Parties : %d     Meilleur temps : %s     Niveau max : %d     Zone max : %d     Abattus : %d" % [
-		d.runs, GameData.format_time(d.best_time), d.best_level, int(d.best_zone), d.total_kills], 15, UI.BONE_DIM)
+	var stats := HBoxContainer.new()
+	stats.add_theme_constant_override("separation", 38)
 	root.add_child(stats)
 	stats.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	stats.offset_left = 90
-	stats.offset_top = -50
-	stats.offset_bottom = -24
-	stats.offset_right = 900
+	stats.offset_left = 96
+	stats.offset_top = -78
+	stats.offset_bottom = -30
+	stats.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	for pair in [["Parties", str(int(d.runs))], ["Meilleur temps", GameData.format_time(d.best_time)],
+			["Niveau max", str(int(d.best_level))], ["Zone max", str(int(d.best_zone))], ["Abattus", str(int(d.total_kills))]]:
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 0)
+		col.add_child(UI.serif_label(pair[0].to_upper(), 12, UI.BONE_DIM, 600, 3))
+		col.add_child(UI.serif_label(pair[1], 24, UI.BONE, 500))
+		stats.add_child(col)
+
+	# Rappel des touches, en bas à droite.
+	var keys := HBoxContainer.new()
+	keys.add_theme_constant_override("separation", 10)
+	root.add_child(keys)
+	keys.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	keys.offset_right = -96
+	keys.offset_bottom = -34
+	keys.offset_top = -66
+	keys.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	keys.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	for pair in [["Entrée", "Choisir"], ["Échap", "Retour"]]:
+		var key := PanelContainer.new()
+		var ks := UI.box_style(Color(0.05, 0.045, 0.04, 0.6), UI.BRONZE)
+		ks.content_margin_left = 8
+		ks.content_margin_right = 8
+		ks.content_margin_top = 3
+		ks.content_margin_bottom = 3
+		key.add_theme_stylebox_override("panel", ks)
+		key.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		key.add_child(UI.serif_label(pair[0].to_upper(), 12, UI.GOLD, 600, 2))
+		keys.add_child(key)
+		var what := UI.serif_label(pair[1].to_upper(), 13, UI.BONE_DIM, 600, 3)
+		what.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		keys.add_child(what)
+		if pair[0] == "Entrée":
+			var gap := Control.new()
+			gap.custom_minimum_size = Vector2(14, 0)
+			keys.add_child(gap)
 	return root
 
 

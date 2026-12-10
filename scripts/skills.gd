@@ -7,6 +7,7 @@ const Terrain := preload("res://scripts/terrain.gd")
 signal used(index: int)
 
 const Explosion := preload("res://scripts/explosion.gd")
+const SOFT_AURA := preload("res://shaders/soft_aura.gdshader")
 
 ## Compétences de chaque classe : deux emplacements (E puis R), chacun avec deux
 ## variantes au choix (choisies sur l'écran des classes). cooldown : recharge en secondes.
@@ -257,6 +258,7 @@ func _boom(center: Vector3, radius: float, color: Color, height_ratio := 0.3, op
 	fx.color = color
 	fx.height_ratio = height_ratio
 	fx.opacity = opacity
+	fx.soft = true
 	fx.position = center
 	get_tree().current_scene.add_child(fx)
 
@@ -285,14 +287,16 @@ func _ring_of_shots(count: int, pierce_bonus: int) -> void:
 	_weapon.pierce -= pierce_bonus
 
 
-## Bulle lumineuse autour du joueur pendant `duration` s.
+## Halo autour du joueur pendant `duration` s : surtout son bord est visible, en
+## couleur atténuée. Plus la zone est grande, plus il est discret (une grande zone
+## couvre une bonne partie de l'écran).
 func _aura(color: Color, radius: float, duration: float) -> void:
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.albedo_color = Color(color, 0.0)
+	var mat := ShaderMaterial.new()
+	mat.shader = SOFT_AURA
+	mat.set_shader_parameter("color", Explosion.muted(color))
+	mat.set_shader_parameter("strength", 0.0)
+	mat.set_shader_parameter("fill", 0.06 if radius > 3.0 else 0.12)
+	var target := 0.32 if radius > 3.0 else 0.4
 	var sphere := SphereMesh.new()
 	sphere.radius = radius
 	sphere.height = radius * 2.0
@@ -303,9 +307,9 @@ func _aura(color: Color, radius: float, duration: float) -> void:
 	bubble.position = Vector3.UP * 1.0
 	_player.add_child(bubble)
 	var t := bubble.create_tween()
-	t.tween_property(mat, "albedo_color:a", 0.22, 0.15)
-	t.tween_interval(maxf(duration - 0.45, 0.0))
-	t.tween_property(mat, "albedo_color:a", 0.0, 0.3)
+	t.tween_property(mat, "shader_parameter/strength", target, 0.25)
+	t.tween_interval(maxf(duration - 0.65, 0.0))
+	t.tween_property(mat, "shader_parameter/strength", 0.0, 0.4)
 	t.tween_callback(bubble.queue_free)
 
 
@@ -409,7 +413,8 @@ func _fire_ring() -> void:
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.albedo_color = Color(1.0, 0.5, 0.12, 0.9)
+	# Anneau moins opaque et moins vif : il tourne 5 s autour du joueur.
+	mat.albedo_color = Color(Explosion.muted(Color(1.0, 0.5, 0.12)), 0.45)
 	ring.material_override = mat
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ring.position = Vector3.UP * 0.25
@@ -417,7 +422,7 @@ func _fire_ring() -> void:
 	_player.add_child(ring)
 	var light := OmniLight3D.new()
 	light.light_color = Color(1.0, 0.5, 0.15)
-	light.light_energy = 2.5
+	light.light_energy = 1.4
 	light.omni_range = radius + 2.0
 	light.position = Vector3.UP
 	ring.add_child(light)

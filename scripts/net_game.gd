@@ -36,6 +36,7 @@ var _over := false
 var _was_dead := false
 var _allies_box: VBoxContainer
 var _down_label: Label
+var _down_bar: ProgressBar
 
 
 func setup(main_node: Node) -> void:
@@ -84,6 +85,7 @@ func _physics_process(delta: float) -> void:
 	if player.is_dead != _was_dead:
 		_was_dead = player.is_dead
 		_down_label.visible = player.is_dead
+		_down_bar.visible = false
 	_ui_timer -= delta
 	if _ui_timer <= 0.0:
 		_ui_timer = 0.25
@@ -145,6 +147,7 @@ func on_fx(id: int, kind: String, args: Array) -> void:
 			fx.radius = args[2]
 			fx.height_ratio = args[3]
 			fx.opacity = args[4]
+			fx.soft = args.size() > 5 and bool(args[5])
 			fx.position = args[0]
 			main.add_child(fx)
 
@@ -329,21 +332,65 @@ func on_local_downed() -> void:
 	hud.show_toast("Tu es à terre !\nUn allié doit rester près de toi pour te relever")
 
 
+## Relève : chaque joueur près d'un allié à terre fait avancer sa propre jauge,
+## d'autant plus vite que d'autres héros debout sont aussi autour du corps
+## (chacun voit les mêmes positions, les jauges avancent donc ensemble).
 func _revive_tick(delta: float) -> void:
 	for r in remotes.values():
 		if not is_instance_valid(r):
 			continue
 		var progress: float = r.revive_progress
-		if r.is_dead and not player.is_dead \
-				and player.global_position.distance_to(r.global_position) < r.REVIVE_RANGE:
-			progress += delta
+		var helpers := _helpers_around(r.global_position, r)
+		var me_helping: bool = r.is_dead and not player.is_dead \
+				and player.global_position.distance_to(r.global_position) < r.REVIVE_RANGE
+		if me_helping:
+			progress += delta * RemotePlayer.revive_speed(helpers)
 			if progress >= r.REVIVE_TIME:
 				progress = 0.0
 				Net.request.rpc_id(r.peer_id, "revive", [Net.player_name()])
 				hud.show_toast("Tu as relevé %s" % r.player_name)
 		else:
 			progress = maxf(progress - delta * 2.0, 0.0)
-		r.set_revive_progress(progress)
+		r.set_revive_progress(progress, helpers if me_helping else 0)
+	_local_revive_tick(delta)
+
+
+## Héros debout (joueur local compris) à portée de relève de `pos`.
+func _helpers_around(pos: Vector3, skip: Node) -> int:
+	var n := 0
+	if not player.is_dead and player != skip \
+			and player.global_position.distance_to(pos) < RemotePlayer.REVIVE_RANGE:
+		n += 1
+	for other in remotes.values():
+		if is_instance_valid(other) and other != skip and not other.is_dead \
+				and other.global_position.distance_to(pos) < RemotePlayer.REVIVE_RANGE:
+			n += 1
+	return n
+
+
+## À terre : on suit sa propre relève (même calcul que les alliés) pour afficher
+## le temps restant.
+var _self_revive := 0.0
+
+
+func _local_revive_tick(delta: float) -> void:
+	if not player.is_dead:
+		_self_revive = 0.0
+		return
+	var helpers := _helpers_around(player.global_position, player)
+	if helpers > 0:
+		_self_revive = minf(_self_revive + delta * RemotePlayer.revive_speed(helpers), RemotePlayer.REVIVE_TIME)
+		var left := (RemotePlayer.REVIVE_TIME - _self_revive) / RemotePlayer.revive_speed(helpers)
+		var who := "1 allié te relève" if helpers == 1 else "%d alliés te relèvent" % helpers
+		_down_label.text = "%s… %.1f s" % [who, left]
+		_down_label.add_theme_color_override("font_color", Color(0.55, 1.0, 0.55))
+		_down_bar.visible = true
+		_down_bar.value = _self_revive / RemotePlayer.REVIVE_TIME
+	else:
+		_self_revive = maxf(_self_revive - delta * 2.0, 0.0)
+		_down_label.text = "À TERRE : un allié doit rester près de toi pour te relever"
+		_down_label.add_theme_color_override("font_color", Color(1.0, 0.35, 0.3))
+		_down_bar.visible = false
 
 
 func _check_party_down() -> void:
@@ -376,7 +423,7 @@ func _build_ui() -> void:
 	layer.add_child(_allies_box)
 	_down_label = Label.new()
 	_down_label.text = "À TERRE : un allié doit rester près de toi pour te relever"
-	_down_label.add_theme_font_size_override("font_size", 22)
+	_down_label.add_theme_font_size_override("font_size", 26)
 	_down_label.add_theme_color_override("font_color", Color(1.0, 0.35, 0.3))
 	_down_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_down_label.add_theme_constant_override("outline_size", 6)
@@ -386,6 +433,25 @@ func _build_ui() -> void:
 	_down_label.offset_top = 80
 	_down_label.visible = false
 	layer.add_child(_down_label)
+	# Jauge de relève sous le message (visible quand des alliés te relèvent).
+	_down_bar = ProgressBar.new()
+	_down_bar.show_percentage = false
+	_down_bar.max_value = 1.0
+	_down_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_down_bar.offset_left = -180
+	_down_bar.offset_right = 180
+	_down_bar.offset_top = 124
+	_down_bar.offset_bottom = 140
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0, 0, 0, 0.7)
+	bg.border_color = Color(0.2, 0.4, 0.2)
+	bg.set_border_width_all(1)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(0.45, 0.95, 0.45)
+	_down_bar.add_theme_stylebox_override("background", bg)
+	_down_bar.add_theme_stylebox_override("fill", fill)
+	_down_bar.visible = false
+	layer.add_child(_down_bar)
 
 
 func _refresh_allies() -> void:

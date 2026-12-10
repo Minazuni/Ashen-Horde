@@ -4,7 +4,10 @@ Survivor roguelite original en 3D, fait avec **Godot 4.7**.
 Tu survis à des vagues d'ennemis de plus en plus nombreuses ; ton arme tire toute seule.
 Les morts-vivants lâchent des âmes (l'XP) : à chaque niveau, tu choisis une amélioration parmi 3.
 
-Au lancement, un écran titre permet de choisir sa classe. Les 7 classes sont jouables
+Au lancement, un écran de chargement (`scenes/boot.tscn` : sanctuaire aux bougies en 3D,
+conseil au hasard, barre de progression) prépare l'écran titre en arrière-plan. Le menu
+d'accueil montre le héros face à la horde de squelettes, le menu à gauche et les statistiques
+en bas. Depuis « Commencer », on choisit sa classe. Les 7 classes sont jouables
 dès le départ (`ALL_CLASSES_UNLOCKED` dans `scripts/autoload/game_data.gd` ; à `false`,
 6 classes se débloquent par des défis : survivre 3 min, atteindre le niveau 10, abattre
 500 ennemis au total, survivre 8 min, combo de 60, atteindre la zone 3).
@@ -66,10 +69,18 @@ Pour ouvrir le projet dans l'**éditeur** Godot (et y lancer le jeu avec **F5**)
 | Compétences de classe | E et R ; maintenir pour viser (voir ci-dessous) |
 | Équipement | F |
 | Tourner la caméra | Souris |
-| Pause (reprendre ou retour au menu) | Échap |
-| Changer la qualité graphique | bouton « Graphismes » de l'écran titre |
-| Attaque automatique / manuelle | bouton « Attaque » de l'écran titre |
-| Choisir une amélioration | Clic, ou touches 1, 2, 3 (T pour relancer) |
+| Pause (reprendre, paramètres, retour au menu) | Échap |
+| Paramètres : graphismes, attaque auto / manuelle, volumes, sensibilité de la souris, touches | bouton « Paramètres » de l'écran titre ou du menu pause |
+| Choisir une amélioration | Clic sur la carte uniquement (T pour relancer) |
+| Indicateur de performances (i/s, temps d'image, rendu, mémoire) : afficher / masquer | 3 (partout, gardé dans la sauvegarde) |
+
+Toutes les touches ci-dessus (sauf Échap, 3 et R après une défaite) se changent dans
+**Paramètres → Touches** : deux touches ou boutons de souris par action, une touche ne
+sert qu'à une action (la reprendre l'enlève de l'autre), « Par défaut » remet tout comme
+au départ. Les réglages sont gardés dans la sauvegarde (`scripts/settings_menu.gd`,
+`scripts/autoload/input_setup.gd`). En partie, les paramètres s'appliquent tout de suite ;
+en multijoueur le jeu ne se met pas en pause, mais le héros reste immobile et intouchable
+tant que le menu pause ou les paramètres sont ouverts.
 | Recommencer après une défaite | R |
 | Revenir au menu après une défaite | Échap |
 
@@ -213,7 +224,7 @@ pulsant sur Or et Diamant, cartes retournées à la relance, carte choisie qui s
 
 ## Multijoueur (coopération en ligne)
 
-De 2 à 4 joueurs, dans la même partie. Écran titre → **Multijoueur** :
+De 2 à 6 joueurs, dans la même partie. Écran titre → **Multijoueur** :
 
 1. Chacun choisit son **pseudo**.
 2. Un joueur clique **Héberger une partie**. Le jeu essaie d'ouvrir le port tout seul
@@ -253,7 +264,10 @@ En partie :
 - tu vois tes alliés (nom, niveau, PV au-dessus de leur tête et liste en haut à gauche),
   leurs tirs, coups d'épée, gestes et explosions ;
 - **à terre** : un joueur qui tombe attend qu'un allié reste 3 s près de lui pour le
-  relever (50 % des PV). Passer un portail relève aussi tout le monde. La partie se
+  relever (50 % des PV) ; à plusieurs autour du corps, c'est plus rapide (2 : 1,8 s,
+  3 : 1,3 s…) et le joueur à terre voit le temps restant. Un allié à terre est signalé
+  par une colonne de lumière ; chaque allié a une flèche à sa couleur au-dessus de la
+  tête. Passer un portail relève aussi tout le monde. La partie se
   termine quand **tout le groupe** est à terre ; l'hôte peut alors relancer pour tous ;
 - n'importe quel joueur qui entre dans le portail fait passer tout le groupe.
 
@@ -550,3 +564,16 @@ ternies, crasse, yeux qui brillent de la couleur de la zone.
 - Plusieurs armes et types d'ennemis
 - D'autres objets ramassables
 - Attaques propres à chaque gardien
+
+## Icône
+
+`icon.png` (fenêtre, barre des tâches) et `icon.ico` (exécutable Windows, 16 à 256 px) :
+la tête d'un guerrier squelette aux yeux de braise, rendue depuis le modèle 3D. Pour la
+régénérer (une fenêtre s'ouvre un instant pour le rendu) :
+
+```powershell
+& "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.7.2-stable_win64_console.exe" --path . -s tools/gen_icon.gd
+```
+
+L'export Windows l'applique à `Ashen Horde.exe` (`application/icon` et
+`application/modify_resources` dans `export_presets.cfg`).
