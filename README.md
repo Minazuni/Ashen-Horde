@@ -4,7 +4,10 @@ Survivor roguelite original en 3D, fait avec **Godot 4.7**.
 Tu survis à des vagues d'ennemis de plus en plus nombreuses ; ton arme tire toute seule.
 Les morts-vivants lâchent des âmes (l'XP) : à chaque niveau, tu choisis une amélioration parmi 3.
 
-Au lancement, un écran titre permet de choisir sa classe. Les 7 classes sont jouables
+Au lancement, un écran de chargement (`scenes/boot.tscn` : sanctuaire aux bougies en 3D,
+conseil au hasard, barre de progression) prépare l'écran titre en arrière-plan. Le menu
+d'accueil montre le héros face à la horde de squelettes, le menu à gauche et les statistiques
+en bas. Depuis « Commencer », on choisit sa classe. Les 7 classes sont jouables
 dès le départ (`ALL_CLASSES_UNLOCKED` dans `scripts/autoload/game_data.gd` ; à `false`,
 6 classes se débloquent par des défis : survivre 3 min, atteindre le niveau 10, abattre
 500 ennemis au total, survivre 8 min, combo de 60, atteindre la zone 3).
