@@ -563,3 +563,16 @@ ternies, crasse, yeux qui brillent de la couleur de la zone.
 - Plusieurs armes et types d'ennemis
 - D'autres objets ramassables
 - Attaques propres à chaque gardien
+
+## Icône
+
+`icon.png` (fenêtre, barre des tâches) et `icon.ico` (exécutable Windows, 16 à 256 px) :
+la tête d'un guerrier squelette aux yeux de braise, rendue depuis le modèle 3D. Pour la
+régénérer (une fenêtre s'ouvre un instant pour le rendu) :
+
+```powershell
+& "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\Godot_v4.7.2-stable_win64_console.exe" --path . -s tools/gen_icon.gd
+```
+
+L'export Windows l'applique à `Ashen Horde.exe` (`application/icon` et
+`application/modify_resources` dans `export_presets.cfg`).
