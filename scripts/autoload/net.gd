@@ -16,6 +16,10 @@ signal status_changed(text: String)
 ## Connexion perdue ou refusée (raison lisible).
 signal disconnected(reason: String)
 
+## Version du protocole réseau. À incrémenter dès qu'une RPC, le format d'un snapshot ou
+## une table de contenu partagée (classes, améliorations, ennemis, cartes, événements…)
+## change : l'hôte refuse les joueurs d'une autre version.
+const NET_VERSION := 1
 const DEFAULT_PORT := 24680
 const MAX_PLAYERS := 6
 const GAME_SCENE := "res://scenes/main.tscn"
@@ -169,7 +173,8 @@ func start_game() -> void:
 
 
 func _my_info() -> Dictionary:
-	return {"name": player_name(), "class": GameData.selected_class}
+	return {"name": player_name(), "class": GameData.selected_class,
+		"version": NET_VERSION, "game": GameData.GAME_VERSION}
 
 
 func _on_peer_connected(_id: int) -> void:
@@ -213,6 +218,12 @@ func _register(info: Dictionary) -> void:
 	if not is_host:
 		return
 	var id := multiplayer.get_remote_sender_id()
+	# Absente (0) = ancienne version du jeu, refusée aussi.
+	if int(info.get("version", 0)) != NET_VERSION:
+		var theirs := "la %s" % info.game if info.has("game") else "une plus ancienne"
+		_refused.rpc_id(id, "Versions différentes : l'hôte a la version %s, toi %s. Mettez le jeu à jour tous les deux."
+			% [GameData.GAME_VERSION, theirs])
+		return
 	if in_game and not players.has(id):
 		_refused.rpc_id(id, "La partie a déjà commencé.")
 		return
