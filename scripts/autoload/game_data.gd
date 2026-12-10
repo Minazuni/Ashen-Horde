@@ -182,7 +182,14 @@ func is_completed(challenge_id: String) -> bool:
 	return challenge_id in data.completed
 
 
+## Toutes les classes sont jouables dès le départ (les défis ne débloquent plus
+## que des équipements). Repasser à false pour revenir aux classes à débloquer.
+const ALL_CLASSES_UNLOCKED := true
+
+
 func is_unlocked(class_id: String) -> bool:
+	if ALL_CLASSES_UNLOCKED:
+		return true
 	var c := get_class_data(class_id)
 	return c.challenge == "" or is_completed(c.challenge)
 
@@ -248,9 +255,12 @@ static func format_time(seconds: float) -> String:
 
 
 ## Texte de la récompense d'un défi : « Classe : … » ou « Équipement : … ».
+## Vide si le défi ne rapporte plus rien (classe déjà débloquée d'office).
 func reward_text(ch: Dictionary) -> String:
 	if ch.has("item"):
 		return "Équipement : %s" % Equipment.get_item(ch.item).name
+	if ALL_CLASSES_UNLOCKED:
+		return ""
 	return "Classe : %s" % get_class_data(ch.unlocks).name
 
 

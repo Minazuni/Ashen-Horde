@@ -168,7 +168,8 @@ func _process(delta: float) -> void:
 	if _challenge_timer <= 0.0 and not _run_over:
 		_challenge_timer = 0.5
 		for ch in GameData.check_challenges(_run_stats()):
-			_hud.show_toast("Défi accompli : %s\n%s" % [ch.name, GameData.reward_text(ch)])
+			var reward := GameData.reward_text(ch)
+			_hud.show_toast("Défi accompli : %s" % ch.name + ("\n" + reward if reward != "" else ""))
 
 
 func _run_stats() -> Dictionary:
@@ -198,7 +199,9 @@ func show_game_over() -> void:
 	var newly := _end_run()
 	var unlocked := []
 	for ch in newly:
-		unlocked.append(GameData.reward_text(ch))
+		var reward := GameData.reward_text(ch)
+		if reward != "":
+			unlocked.append(reward)
 	_hud.show_game_over(elapsed, kills, _player.level, unlocked, _zones.zone)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = true

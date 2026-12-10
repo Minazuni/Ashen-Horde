@@ -31,6 +31,8 @@ var game: Node
 ## Adresse publique trouvée par UPnP, et état de l'ouverture automatique du port.
 var public_ip := ""
 var upnp_status := ""
+## Vrai tant que la box n'a pas répondu (adresse Internet encore inconnue).
+var upnp_pending := false
 var port := DEFAULT_PORT
 ## Dernier message d'erreur à afficher sur l'écran titre (connexion perdue…).
 var last_error := ""
@@ -85,6 +87,7 @@ func host(p := DEFAULT_PORT) -> Error:
 	players = {1: _my_info()}
 	public_ip = ""
 	upnp_status = "Ouverture automatique du port (UPnP)…"
+	upnp_pending = true
 	_upnp_thread = Thread.new()
 	_upnp_thread.start(_upnp_open.bind(p))
 	lobby_changed.emit()
@@ -112,6 +115,7 @@ func leave() -> void:
 	if _upnp_thread and _upnp_thread.is_started():
 		_upnp_thread.wait_to_finish()
 	_upnp_thread = null
+	upnp_pending = false
 	if _upnp and is_host:
 		var u := _upnp
 		var p := port
@@ -263,6 +267,7 @@ func _upnp_open(p: int) -> void:
 func _upnp_done(u: UPNP, ip: String, text: String) -> void:
 	if not is_host:
 		return
+	upnp_pending = false
 	_upnp = u if ip != "" else null
 	public_ip = ip
 	upnp_status = text

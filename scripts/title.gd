@@ -593,7 +593,7 @@ func _build_challenge_view() -> Control:
 	var title := UI.label("DÉFIS", 32, UI.GOLD)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
-	var sub := UI.label("Chaque défi accompli débloque une nouvelle classe ou un équipement.", 15, UI.BONE_DIM)
+	var sub := UI.label("Toutes les classes sont jouables ; certains défis débloquent un équipement.", 15, UI.BONE_DIM)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(sub)
 
@@ -623,7 +623,9 @@ func _build_challenge_view() -> Control:
 				UI.GOLD if done else UI.BONE_DIM))
 		col.add_child(UI.label(ch.desc, 15, UI.BONE_DIM))
 		col.add_child(UI.progress_bar(value, ch.target, UI.GOLD if done else UI.BRONZE))
-		col.add_child(UI.label("Récompense — %s" % GameData.reward_text(ch), 13, UI.SOUL if done else UI.BONE_DIM))
+		var reward := GameData.reward_text(ch)
+		if reward != "":
+			col.add_child(UI.label("Récompense — %s" % reward, 13, UI.SOUL if done else UI.BONE_DIM))
 		list.add_child(row)
 
 	var back := UI.button("Retour", Vector2(200, 44))
@@ -820,7 +822,10 @@ func _build_mp_view() -> Control:
 	copy.name = "Copy"
 	copy.pressed.connect(func() -> void:
 		DisplayServer.clipboard_set(_mp_share_address())
-		_mp_set_status("Adresse copiée : %s" % _mp_share_address(), UI.GOLD))
+		if Net.public_ip == "":
+			_mp_set_status("Adresse locale copiée : %s — elle ne marche que sur le même réseau ou via un VPN (Radmin)." % _mp_share_address(), UI.BLOOD)
+		else:
+			_mp_set_status("Adresse copiée : %s" % _mp_share_address(), UI.GOLD))
 	_mp_lobby_box.add_child(copy)
 	var class_btn := UI.button("Changer de classe", Vector2(0, 44))
 	class_btn.pressed.connect(func(): _show(_class_view))
@@ -949,7 +954,12 @@ func _refresh_mp() -> void:
 		row.add_child(UI.label(c.name, 15, c.ember.lerp(UI.BONE, 0.4)))
 		_mp_players.add_child(row)
 	_mp_start.visible = Net.is_host
-	_mp_lobby_box.get_node("Copy").visible = Net.is_host
+	var copy: Button = _mp_lobby_box.get_node("Copy")
+	copy.visible = Net.is_host
+	# Tant que la box n'a pas répondu, on n'a que l'adresse locale (inutile hors de
+	# la maison) : le bouton attend l'adresse Internet.
+	copy.disabled = Net.upnp_pending
+	copy.text = "Recherche de ton adresse Internet…" if Net.upnp_pending else "Copier mon adresse"
 	if Net.is_host:
 		var lines := ["Joueurs : %d / %d" % [ids.size(), Net.MAX_PLAYERS], ""]
 		if Net.public_ip != "":

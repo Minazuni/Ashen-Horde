@@ -4,9 +4,10 @@ Survivor roguelite original en 3D, fait avec **Godot 4.7**.
 Tu survis à des vagues d'ennemis de plus en plus nombreuses ; ton arme tire toute seule.
 Les morts-vivants lâchent des âmes (l'XP) : à chaque niveau, tu choisis une amélioration parmi 3.
 
-Au lancement, un écran titre permet de choisir sa classe. 6 classes sur 7 sont verrouillées :
-chacune se débloque en accomplissant un défi (survivre 3 min, atteindre le niveau 10,
-abattre 500 ennemis au total, survivre 8 min, combo de 60, atteindre la zone 3).
+Au lancement, un écran titre permet de choisir sa classe. Les 7 classes sont jouables
+dès le départ (`ALL_CLASSES_UNLOCKED` dans `scripts/autoload/game_data.gd` ; à `false`,
+6 classes se débloquent par des défis : survivre 3 min, atteindre le niveau 10, abattre
+500 ennemis au total, survivre 8 min, combo de 60, atteindre la zone 3).
 D'autres défis débloquent des équipements (voir « Équipement »). La progression est
 sauvegardée dans `%APPDATA%\Godot\app_userdata\Ashen Horde\save.json`.
 
