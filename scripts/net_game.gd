@@ -144,6 +144,7 @@ func on_fx(id: int, kind: String, args: Array) -> void:
 			fx.radius = args[2]
 			fx.height_ratio = args[3]
 			fx.opacity = args[4]
+			fx.soft = args.size() > 5 and bool(args[5])
 			fx.position = args[0]
 			main.add_child(fx)
 
