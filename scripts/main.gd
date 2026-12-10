@@ -11,6 +11,7 @@ const Equipment := preload("res://scripts/equipment.gd")
 const NetGame := preload("res://scripts/net_game.gd")
 const DeathFeast := preload("res://scripts/death_feast.gd")
 const Bench := preload("res://scripts/bench.gd")
+const CreatureTest := preload("res://scripts/creature_test.gd")
 const ProjectileSystem := preload("res://scripts/projectile_system.gd")
 const EnemyRenderer := preload("res://scripts/enemy_renderer.gd")
 const BUFF_DURATION := 8.0
@@ -127,6 +128,10 @@ func _ready() -> void:
 		_run_weapon_test()
 	if "--maps" in OS.get_cmdline_user_args():
 		_run_maps_test()
+	if "--creatures" in OS.get_cmdline_user_args():
+		var ct := CreatureTest.new()
+		ct.main = self
+		add_child(ct)
 	if "--aim" in OS.get_cmdline_user_args():
 		_run_aim_test()
 	if "--smoke-test" in OS.get_cmdline_user_args():

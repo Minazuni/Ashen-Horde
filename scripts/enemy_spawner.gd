@@ -75,6 +75,8 @@ const KINDS := {
 		"tint": Color(0.75, 0.7, 0.65)},
 	"exploder": {"v": "minion", "beh": "exploder", "hp": 0.8, "speed": 1.5, "xp": 1, "scale": 0.85, "tint": Color(1.0, 0.6, 0.35)},
 	"blinker": {"v": "rogue", "beh": "blinker", "hp": 1.5, "xp": 2, "tint": Color(0.72, 0.62, 1.0)},
+	# Créatures propres aux cartes (c : modèle de creatures.gd, v : squelette de secours).
+	"ghoul": {"v": "minion", "c": "ghoul", "hp": 1.3, "speed": 1.15, "xp": 1.5, "nh": 2.0, "hh": 1.3},
 }
 
 var _timer := 0.2
@@ -251,6 +253,7 @@ func apply_kind(enemy: Node, kind: String) -> float:
 	var k: Dictionary = KINDS.get(kind, KINDS.minion)
 	enemy.kind = kind
 	enemy.variant = k.v
+	enemy.creature = k.get("c", "")
 	enemy.behavior = k.get("beh", "melee")
 	enemy.max_health *= k.get("hp", 1.0)
 	enemy.move_speed *= k.get("speed", 1.0)
@@ -258,7 +261,8 @@ func apply_kind(enemy: Node, kind: String) -> float:
 	enemy.model_scale = k.get("scale", 1.0)
 	# Teinte du type, mêlée à celle de la carte (os givrés, calcinés, couverts de sable…).
 	var t: Color = k.get("tint", Color(0, 0, 0, 0))
-	if map_tint.a > 0.0:
+	# Les créatures gardent leurs propres couleurs (seulement leur teinte de type).
+	if map_tint.a > 0.0 and not k.has("c"):
 		t = map_tint if t.a <= 0.0 else Color(t.r * map_tint.r, t.g * map_tint.g, t.b * map_tint.b, 1.0)
 	enemy.body_tint = t
 	enemy.number_height = k.get("nh", enemy.number_height) * enemy.model_scale

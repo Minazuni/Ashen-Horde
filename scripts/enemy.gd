@@ -47,12 +47,15 @@ static var _numbers_count := 0
 var number_height := 1.9
 ## Modèle à charger (voir VARIANTS) et couleur des yeux, réglés par le générateur.
 var variant := "minion"
+## Créature de la carte (creatures.gd) à la place d'un squelette ; "" = squelette.
+var creature := ""
 var eye_color := Color(1.0, 0.15, 0.05)
 ## Durée pendant laquelle il sort de terre (immobile, inoffensif).
 var spawn_time := 0.9
 ## AnimationPlayer (squelette) ou lecteur GPU (Vat.Player) selon `_vat`.
 var _anim
 const VatPlayer := preload("res://scripts/autoload/vat.gd").Player
+const Creatures := preload("res://scripts/creatures.gd")
 var _vat := false
 var _vat_base := Transform3D.IDENTITY
 var _model_node: Node3D
@@ -262,8 +265,38 @@ func _end_flash() -> void:
 # ---------- modèle animé ----------
 
 func _build_model() -> void:
-	if not _try_vat():
+	if creature != "" and Creatures.has(creature):
+		_build_creature()
+	elif not _try_vat():
 		_build_skeleton()
+
+
+## Créature générée : dessinée et animée sur le GPU (enemy_renderer.gd,
+## creature.gdshader). Sans moteur de rendu (cas isolé), un simple maillage fixe.
+func _build_creature() -> void:
+	var d: Dictionary = Creatures.data(creature)
+	_model_node = $Model
+	_move_anim = Creatures.MOVE
+	_ref_speed = d.ref_speed
+	_anim = Creatures.Player.new()
+	var renderer := get_tree().get_first_node_in_group("enemy_renderer")
+	if renderer:
+		_vat = true
+		_vat_base = Transform3D(Basis(Vector3.UP, PI).scaled(Vector3.ONE * model_scale), Vector3.ZERO)
+		variant = "c:" + creature
+		renderer.register(self)
+		_renderer = renderer
+	else:
+		var mi := MeshInstance3D.new()
+		mi.mesh = d.mesh
+		mi.scale = Vector3.ONE * model_scale
+		mi.rotation.y = PI
+		$Model.add_child(mi)
+	if spawn_time > 0.0:
+		_anim.play("Spawn_Ground_Skeletons")
+		_anim.speed_scale = 1.6
+	else:
+		_anim.play(_move_anim)
 
 
 ## Animation sur le GPU (autoload/vat.gd) si le modèle est déjà cuit : aucun nœud de
@@ -303,7 +336,7 @@ func vat_transform() -> Transform3D:
 ## Écran de mort : la scène DeathFeast anime quelques squelettes avec d'autres gestes,
 ## qui ne sont pas cuits. On leur rend un vrai squelette animé.
 func use_skeleton_model() -> void:
-	if not _vat:
+	if not _vat or creature != "":
 		return
 	_vat = false
 	if _renderer and is_instance_valid(_renderer):
@@ -367,7 +400,7 @@ func _die() -> void:
 
 
 func _process(delta: float) -> void:
-	if _vat:
+	if _vat or creature != "":
 		_anim.advance(delta)
 		_flash_time -= delta
 		return

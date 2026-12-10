@@ -38,7 +38,7 @@ func _gather() -> void:
 	var center := _body.global_position
 	var found: Array = []
 	for e in get_tree().get_nodes_in_group("enemies"):
-		if not is_instance_valid(e) or e.has_method("_boss_die") or e.get("_anim") == null:
+		if not is_instance_valid(e) or e.has_method("_boss_die") or e.get("_anim") == null 				or e.get("creature") != "":
 			continue
 		var d: float = center.distance_squared_to(e.global_position)
 		if d < SEARCH_RADIUS * SEARCH_RADIUS:

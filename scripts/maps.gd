@@ -21,7 +21,7 @@ const MAPS := [
 			"earth": Color(0.11, 0.1, 0.085), "puddle": 0.5, "tile_amount": 0.55},
 		"weather": "ash",
 		"layout": {"seed": 7, "rock_count": 20},
-		"roster": [["minion", 60], ["rogue", 25], ["warrior", 15]],
+		"roster": [["minion", 35], ["ghoul", 30], ["rogue", 20], ["warrior", 15]],
 		"boss": {"name": "Le Fossoyeur", "model": "Skeleton_Warrior", "weapon": "Skeleton_Axe", "offhand": "",
 			"size": 2.6, "speed": 4.0, "every": 2.6, "summon": "minion",
 			"pattern": ["charge", "slam", "summon", "charge", "slam"],

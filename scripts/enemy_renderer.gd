@@ -7,6 +7,10 @@ extends Node3D
 ## (interpolée), l'image de leur animation et leur éclat dans un tampon envoyé au GPU.
 
 const SHADER := preload("res://shaders/vat_undead.gdshader")
+const CREATURE_SHADER := preload("res://shaders/creature.gdshader")
+const Creatures := preload("res://scripts/creatures.gd")
+## Préfixe des variantes qui sont des créatures (creatures.gd) et non des squelettes.
+const CREATURE_PREFIX := "c:"
 const DEFAULT_TINT := Color(0.85, 0.82, 0.74)
 ## Flottants par instance : transformation (12) + données libres (4).
 const STRIDE := 16
@@ -46,6 +50,8 @@ func unregister(enemy: Node3D) -> void:
 
 
 func _make_batch(variant: String, tint: Color) -> Batch:
+	if variant.begins_with(CREATURE_PREFIX):
+		return _make_creature_batch(variant.substr(CREATURE_PREFIX.length()), tint)
 	var d: Dictionary = Vat.data(variant)
 	var mesh: ArrayMesh = d.mesh.duplicate()
 	var body := ShaderMaterial.new()
@@ -65,6 +71,29 @@ func _make_batch(variant: String, tint: Color) -> Batch:
 		batch.eye_mat.set_shader_parameter("eyes", true)
 		batch.eye_mat.set_shader_parameter("eye_color", eye_color)
 		mesh.surface_set_material(1, batch.eye_mat)
+	_attach(batch, mesh)
+	return batch
+
+
+## Créature : maillage fixe, animé par creature.gdshader (voir creatures.gd).
+func _make_creature_batch(id: String, tint: Color) -> Batch:
+	var d: Dictionary = Creatures.data(id)
+	var mesh: ArrayMesh = d.mesh.duplicate()
+	var mat := ShaderMaterial.new()
+	mat.shader = CREATURE_SHADER
+	mat.set_shader_parameter("albedo_tex", d.albedo)
+	mat.set_shader_parameter("height", d.height)
+	mat.set_shader_parameter("gait", d.gait)
+	mat.set_shader_parameter("cadence", d.cadence)
+	# La teinte de la carte n'est qu'un voile sur la texture de la créature.
+	mat.set_shader_parameter("tint", tint.lerp(Color.WHITE, 0.6) if tint != DEFAULT_TINT else Color.WHITE)
+	mesh.surface_set_material(0, mat)
+	var batch := Batch.new()
+	_attach(batch, mesh)
+	return batch
+
+
+func _attach(batch: Batch, mesh: Mesh) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
@@ -75,7 +104,6 @@ func _make_batch(variant: String, tint: Color) -> Batch:
 	batch.mmi.multimesh = mm
 	batch.mmi.custom_aabb = AABB(Vector3(-1000, -100, -1000), Vector3(2000, 400, 2000))
 	add_child(batch.mmi)
-	return batch
 
 
 func set_eye_color(c: Color) -> void:
