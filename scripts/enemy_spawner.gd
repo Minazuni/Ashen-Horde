@@ -68,7 +68,7 @@ const KINDS := {
 	"minion": {"v": "minion"},
 	"rogue": {"v": "rogue", "speed": 1.3},
 	"warrior": {"v": "warrior", "hp": 2.5, "speed": 0.75, "dmg": 1.5, "xp": 3, "nh": 2.2, "hh": 1.4},
-	"drowned": {"v": "minion", "hp": 1.8, "speed": 0.85, "xp": 1.5, "tint": Color(0.55, 0.8, 0.78)},
+	"drowned": {"v": "minion", "c": "drowned", "hp": 1.8, "speed": 0.85, "xp": 1.5},
 	"mage": {"v": "mage", "beh": "ranged", "hp": 1.4, "speed": 0.9, "xp": 2},
 	"charger": {"v": "rogue", "beh": "charger", "hp": 1.6, "speed": 1.05, "xp": 2, "tint": Color(1.0, 0.62, 0.55)},
 	"brute": {"v": "warrior", "hp": 5.0, "speed": 0.6, "dmg": 2.2, "xp": 6, "scale": 1.3, "nh": 2.8, "hh": 1.7, "kb": 0.4,
@@ -76,7 +76,34 @@ const KINDS := {
 	"exploder": {"v": "minion", "beh": "exploder", "hp": 0.8, "speed": 1.5, "xp": 1, "scale": 0.85, "tint": Color(1.0, 0.6, 0.35)},
 	"blinker": {"v": "rogue", "beh": "blinker", "hp": 1.5, "xp": 2, "tint": Color(0.72, 0.62, 1.0)},
 	# Créatures propres aux cartes (c : modèle de creatures.gd, v : squelette de secours).
-	"ghoul": {"v": "minion", "c": "ghoul", "hp": 1.3, "speed": 1.15, "xp": 1.5, "nh": 2.0, "hh": 1.3},
+	# Cimetière : goule (rapide), fossoyeur (colosse), chauve-souris (fond sur le joueur).
+	"ghoul": {"v": "minion", "c": "ghoul", "hp": 1.3, "speed": 1.15, "xp": 1.5},
+	"gravedigger": {"v": "warrior", "c": "gravedigger", "hp": 4.5, "speed": 0.6, "dmg": 2.0, "xp": 5, "nh": 2.6,
+		"hh": 1.6, "kb": 0.4},
+	"plague_bat": {"v": "rogue", "c": "plague_bat", "beh": "charger", "hp": 0.9, "speed": 1.2, "xp": 1.5, "nh": 2.0},
+	# Crypte : noyé (plus haut), sangsue (fonce), crabe d'os (vif).
+	"leech": {"v": "rogue", "c": "leech", "beh": "charger", "hp": 1.5, "speed": 1.0, "xp": 2, "nh": 1.2, "hh": 1.0},
+	"bone_crab": {"v": "minion", "c": "bone_crab", "hp": 1.2, "speed": 1.3, "xp": 1.5, "nh": 1.4, "hh": 1.0},
+	# Bastion : chevalier maudit, molosse infernal (fonce), diablotin (explose).
+	"cursed_knight": {"v": "warrior", "c": "cursed_knight", "hp": 2.8, "speed": 0.8, "dmg": 1.6, "xp": 3, "nh": 2.3,
+		"hh": 1.4},
+	"hellhound": {"v": "rogue", "c": "hellhound", "beh": "charger", "hp": 1.6, "speed": 1.15, "xp": 2, "nh": 1.6},
+	"fire_imp": {"v": "minion", "c": "fire_imp", "beh": "exploder", "hp": 0.8, "speed": 1.5, "xp": 1, "nh": 1.4},
+	# Abîme : horreur à tentacules (colosse), œil flottant (tire), araignée du vide (se téléporte).
+	"tentacle_horror": {"v": "warrior", "c": "tentacle_horror", "hp": 5.0, "speed": 0.55, "dmg": 2.2, "xp": 6,
+		"nh": 2.5, "hh": 1.6, "kb": 0.4},
+	"floating_eye": {"v": "mage", "c": "floating_eye", "beh": "ranged", "hp": 1.2, "speed": 0.9, "xp": 2, "nh": 2.0},
+	"void_spider": {"v": "rogue", "c": "void_spider", "beh": "blinker", "hp": 1.5, "xp": 2, "nh": 1.4, "hh": 1.0},
+	# Ossuaire : scarabées (essaim), momie (endurante), scorpion d'os (fonce).
+	"scarab": {"v": "minion", "c": "scarab", "hp": 0.8, "speed": 1.4, "xp": 1, "nh": 1.3, "hh": 1.0},
+	"mummy": {"v": "minion", "c": "mummy", "hp": 2.2, "speed": 0.8, "dmg": 1.3, "xp": 2.5, "nh": 2.1},
+	"bone_scorpion": {"v": "rogue", "c": "bone_scorpion", "beh": "charger", "hp": 1.8, "speed": 1.05, "xp": 2, "nh": 1.5,
+		"hh": 1.0},
+	# Col enneigé : loup de givre (fonce), golem de glace (colosse), spectre du givre (tire).
+	"frost_wolf": {"v": "rogue", "c": "frost_wolf", "beh": "charger", "hp": 1.6, "speed": 1.15, "xp": 2, "nh": 1.7},
+	"ice_golem": {"v": "warrior", "c": "ice_golem", "hp": 5.5, "speed": 0.55, "dmg": 2.3, "xp": 6, "nh": 2.8,
+		"hh": 1.7, "kb": 0.3},
+	"frost_wraith": {"v": "mage", "c": "frost_wraith", "beh": "ranged", "hp": 1.4, "speed": 0.9, "xp": 2, "nh": 2.2},
 }
 
 var _timer := 0.2

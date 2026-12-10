@@ -7,19 +7,45 @@ extends RefCounted
 ##
 ## Un modèle : file (.glb), height (taille en jeu, m), gait (allure, voir GAITS),
 ## cadence (cycles d'allure par seconde à ref_speed), ref_speed (m/s), yaw (rotation en
-## radians pour qu'il regarde vers +Z, comme les modèles KayKit).
+## radians pour qu'il regarde vers +Z, comme les modèles KayKit), length (longueur au
+## sol maximale, MAX_LENGTH par défaut ; la taille est réduite au besoin).
 
 const DIR := "res://assets/models/creatures/"
 ## Allures comprises par creature.gdshader.
 const GAITS := {"walk": 0, "trot": 1, "hover": 2, "slither": 3}
 
 const MODELS := {
-	"ghoul": {"file": "ghoul.glb", "height": 1.55, "gait": "walk", "cadence": 1.6, "ref_speed": 5.0},
+	# Cimetière des cendres
+	"ghoul": {"file": "ghoul.glb", "height": 1.45, "gait": "walk", "cadence": 1.7},
+	"gravedigger": {"file": "gravedigger.glb", "height": 2.0, "gait": "walk", "cadence": 1.0, "ref_speed": 3.0},
+	"plague_bat": {"file": "plague_bat.glb", "height": 1.0, "gait": "hover", "cadence": 2.5},
+	# Crypte noyée
+	"drowned": {"file": "drowned.glb", "height": 1.55, "gait": "walk", "cadence": 1.2, "ref_speed": 4.0},
+	"leech": {"file": "leech.glb", "height": 0.7, "gait": "slither", "cadence": 1.4},
+	"bone_crab": {"file": "bone_crab.glb", "height": 0.9, "gait": "trot", "cadence": 2.2},
+	# Bastion écarlate
+	"cursed_knight": {"file": "cursed_knight.glb", "height": 1.8, "gait": "walk", "cadence": 1.1, "ref_speed": 3.0},
+	"hellhound": {"file": "hellhound.glb", "height": 1.15, "gait": "trot", "cadence": 2.0},
+	"fire_imp": {"file": "fire_imp.glb", "height": 1.0, "gait": "walk", "cadence": 2.4},
+	# L'Abîme
+	"tentacle_horror": {"file": "tentacle_horror.glb", "height": 1.9, "gait": "walk", "cadence": 0.9, "ref_speed": 3.0},
+	"floating_eye": {"file": "floating_eye.glb", "height": 1.0, "gait": "hover", "cadence": 1.5},
+	"void_spider": {"file": "void_spider.glb", "height": 0.9, "gait": "trot", "cadence": 2.4},
+	# Ossuaire des dunes
+	"scarab": {"file": "scarab.glb", "height": 0.85, "gait": "trot", "cadence": 2.4},
+	"mummy": {"file": "mummy.glb", "height": 1.65, "gait": "walk", "cadence": 1.1, "ref_speed": 3.5},
+	"bone_scorpion": {"file": "bone_scorpion.glb", "height": 1.0, "gait": "trot", "cadence": 2.0},
+	# Col enneigé
+	"frost_wolf": {"file": "frost_wolf.glb", "height": 1.25, "gait": "trot", "cadence": 2.0},
+	"ice_golem": {"file": "ice_golem.glb", "height": 2.2, "gait": "walk", "cadence": 0.9, "ref_speed": 3.0},
+	"frost_wraith": {"file": "frost_wraith.glb", "height": 1.6, "gait": "hover", "cadence": 1.2},
 }
 
 ## Gestes de enemy.gd -> état du shader (0 = déplacement).
 const STATES := {"Spawn_Ground_Skeletons": 1, "Death_C_Skeletons": 2, "Spellcast_Shoot": 3, "Taunt": 3}
 const MOVE := "Move"
+## Plus grande longueur au sol par défaut (m).
+const MAX_LENGTH := 2.2
 
 static var _cache := {}
 
@@ -83,7 +109,9 @@ static func _build(id: String, cfg: Dictionary) -> Dictionary:
 	var aabb := AABB(verts[0], Vector3.ZERO)
 	for v in verts:
 		aabb = aabb.expand(v)
+	# Taille voulue, sans dépasser `length` m au sol (créatures longues et basses).
 	var k: float = cfg.height / maxf(aabb.size.y, 0.001)
+	k = minf(k, cfg.get("length", MAX_LENGTH) / maxf(maxf(aabb.size.x, aabb.size.z), 0.001))
 	var rot := Basis(Vector3.UP, cfg.get("yaw", 0.0))
 	var center := Vector3(aabb.get_center().x, aabb.position.y, aabb.get_center().z)
 	for i in verts.size():
