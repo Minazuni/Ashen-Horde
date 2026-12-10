@@ -198,7 +198,7 @@ func _process(delta: float) -> void:
 
 func _run_stats() -> Dictionary:
 	return {"time": elapsed, "level": _player.level, "kills": kills, "zone": _zones.zone,
-		"combo": best_combo, "bosses": _zones.bosses_killed}
+		"combo": best_combo, "bosses": _zones.bosses_killed, "boss_names": _zones.boss_names}
 
 
 func _end_run() -> Array:
@@ -226,7 +226,8 @@ func show_game_over() -> void:
 		var reward := GameData.reward_text(ch)
 		if reward != "":
 			unlocked.append(reward)
-	_hud.show_game_over(elapsed, kills, _player.level, unlocked, _zones.zone)
+	var gain: Dictionary = GameData.last_ash_gain
+	_hud.show_game_over(elapsed, kills, _player.level, unlocked, _zones.zone, gain)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = true
 	# Les morts-vivants viennent s'acharner sur le corps derrière le menu.
@@ -549,6 +550,15 @@ func _smoke_test_zones() -> void:
 		get_tree().get_node_count_in_group("gems"), Engine.get_frames_per_second()])
 	_save_screenshot("smoke_stress.png")
 	print("SMOKE feel dash_fov=%.1f best_combo=%d kills=%d" % [dash_fov, best_combo, kills])
+	# Écran de mort avec le gain de Cendres ; la sauvegarde est remise en l'état ensuite.
+	var saved: Dictionary = GameData.data.duplicate(true)
+	_run_over = false
+	show_game_over()
+	await get_tree().create_timer(1.0).timeout
+	print("SMOKE death ashes=%s balance=%d" % [GameData.last_ash_gain, int(GameData.data.ashes)])
+	_save_screenshot("smoke_death.png")
+	GameData.data = saved
+	GameData.save_data()
 
 
 ## Applique une amélioration sans passer par le menu (test automatique).

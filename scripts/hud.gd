@@ -93,18 +93,18 @@ func update_xp(xp: int, needed: int, level: int) -> void:
 	_level_label.text = "Niveau %d" % level
 
 
-func show_game_over(elapsed: float, kills: int, level: int, unlocked: Array = [], zone := 1) -> void:
+func show_game_over(elapsed: float, kills: int, level: int, unlocked: Array = [], zone := 1, ashes: Dictionary = {}) -> void:
 	is_over = true
 	_hide_levelup()
 	if is_paused:
 		toggle_pause()
 	_game_over.visible = false
-	_build_death_menu(elapsed, kills, level, unlocked, zone)
+	_build_death_menu(elapsed, kills, level, unlocked, zone, ashes)
 
 
 ## Menu de mort : le haut de l'écran reste dégagé pour voir les morts-vivants
 ## s'acharner sur le corps (death_feast.gd) ; titre, bilan et boutons en bas.
-func _build_death_menu(elapsed: float, kills: int, level: int, unlocked: Array, zone: int) -> void:
+func _build_death_menu(elapsed: float, kills: int, level: int, unlocked: Array, zone: int, ashes: Dictionary = {}) -> void:
 	var root := Control.new()
 	root.name = "DeathMenu"
 	add_child(root)
@@ -144,6 +144,25 @@ func _build_death_menu(elapsed: float, kills: int, level: int, unlocked: Array, 
 	var stats := _label("%s  ·  zone %d  ·  niveau %d  ·  %d abattus" % [_format_time(elapsed), zone, level, kills], 22, BONE)
 	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(stats)
+
+	# Gain de Cendres de la partie.
+	if ashes.get("total", 0) > 0:
+		var gain_line := _label("+%d Cendres" % ashes.total, 22, GOLD)
+		gain_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(gain_line)
+		var detail_parts := []
+		for line in ashes.get("lines", []):
+			var value: int = line[1]
+			var label: String = line[0]
+			detail_parts.append("%s +%d" % [label, value])
+		if not detail_parts.is_empty():
+			var detail_line := _label("  ·  ".join(detail_parts), 16, BONE_DIM)
+			detail_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			box.add_child(detail_line)
+		var balance_line := _label("Solde : %d Cendres" % GameData.data.ashes, 16, BONE_DIM)
+		balance_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(balance_line)
+
 	for class_name_text in unlocked:
 		var l := _label("Débloqué — %s" % class_name_text, 20, GOLD)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

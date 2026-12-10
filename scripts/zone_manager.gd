@@ -31,6 +31,8 @@ var state := WAITING
 var time_left := 0.0
 var boss: Node3D
 var bosses_killed := 0
+## Noms des gardiens vaincus pendant cette partie (pour le gain de Cendres).
+var boss_names: Array = []
 
 @onready var _player: CharacterBody3D = $"../Player"
 @onready var _spawner: Node3D = $"../EnemySpawner"
@@ -135,6 +137,7 @@ func spawn_boss(info := {}) -> void:
 func _on_boss_died(dead: Node3D) -> void:
 	state = PORTAL
 	bosses_killed += 1
+	boss_names.append(dead.boss_name)
 	Sound.play("boss_down")
 	Sound.music("battle")
 	_spawner.rate_scale = 1.0
