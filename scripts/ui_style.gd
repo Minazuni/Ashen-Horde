@@ -79,3 +79,125 @@ static func progress_bar(value: float, max_value: float, color: Color) -> Progre
 	bar.add_theme_stylebox_override("background", bg)
 	bar.add_theme_stylebox_override("fill", fill)
 	return bar
+
+
+# ---------- menu d'accueil et chargement ----------
+
+const EMBER := Color(0.91, 0.51, 0.23)
+
+## Police à empattements pour les titres et le menu d'accueil. Polices du système :
+## Cinzel / Trajan si elles sont installées, sinon Palatino ou Georgia (Windows).
+static func serif_font(weight := 600, spacing := 0, italic := false) -> FontVariation:
+	var sys := SystemFont.new()
+	if italic:
+		sys.font_names = PackedStringArray(["EB Garamond", "Garamond", "Palatino Linotype", "Georgia", "serif"])
+		sys.font_italic = true
+	else:
+		sys.font_names = PackedStringArray(["Cinzel", "Trajan Pro", "Palatino Linotype", "Book Antiqua", "Georgia", "serif"])
+	sys.font_weight = weight
+	var f := FontVariation.new()
+	f.base_font = sys
+	f.spacing_glyph = spacing
+	return f
+
+
+static func serif_label(text: String, size: int, color: Color, weight := 600, spacing := 0, italic := false) -> Label:
+	var l := label(text, size, color)
+	l.add_theme_font_override("font", serif_font(weight, spacing, italic))
+	return l
+
+
+## Petit losange blanc aux bords adoucis (repère du menu, roue de chargement).
+static func diamond_texture(size := 16) -> ImageTexture:
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var c := (size - 1) / 2.0
+	for y in size:
+		for x in size:
+			var d := absf(x - c) + absf(y - c)
+			img.set_pixel(x, y, Color(1, 1, 1, clampf(c - d + 0.5, 0.0, 1.0)))
+	return ImageTexture.create_from_image(img)
+
+
+## Entrée du menu d'accueil : texte seul en capitales, un losange doré
+## apparaît devant l'entrée survolée ou choisie au clavier.
+static func menu_item(text: String, color := BONE) -> Button:
+	var b := Button.new()
+	b.pressed.connect(func(): Sound.play("click"))
+	b.text = text.to_upper()
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size = Vector2(340, 44)
+	b.icon = diamond_texture(14)
+	b.add_theme_constant_override("h_separation", 16)
+	b.add_theme_font_override("font", serif_font(600, 3))
+	b.add_theme_font_size_override("font_size", 22)
+	b.add_theme_color_override("font_color", color)
+	b.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	b.add_theme_constant_override("outline_size", 5)
+	for state in ["font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
+		b.add_theme_color_override(state, GOLD)
+	b.add_theme_color_override("icon_normal_color", Color(1, 1, 1, 0))
+	for state in ["icon_hover_color", "icon_focus_color", "icon_pressed_color", "icon_hover_pressed_color"]:
+		b.add_theme_color_override(state, GOLD)
+	for box in ["normal", "hover", "pressed", "focus", "disabled", "hover_pressed"]:
+		b.add_theme_stylebox_override(box, StyleBoxEmpty.new())
+	# Une seule entrée en surbrillance : le survol déplace aussi le focus clavier.
+	b.mouse_entered.connect(b.grab_focus)
+	return b
+
+
+## Voile sombre en dégradé (lisibilité du texte posé sur la scène 3D).
+## `vertical` : du bas (opaque) vers le haut ; sinon de la gauche vers la droite.
+static func scrim(stops: PackedFloat32Array, alphas: PackedFloat32Array, vertical := false) -> TextureRect:
+	var g := Gradient.new()
+	g.offsets = stops
+	var colors := PackedColorArray()
+	for a in alphas:
+		colors.append(Color(0.03, 0.03, 0.045, a))
+	g.colors = colors
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.width = 8 if vertical else 256
+	t.height = 256 if vertical else 8
+	t.fill_from = Vector2(0.5, 1.0) if vertical else Vector2(0.0, 0.5)
+	t.fill_to = Vector2(0.5, 0.0) if vertical else Vector2(1.0, 0.5)
+	var r := TextureRect.new()
+	r.texture = t
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_SCALE
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return r
+
+
+## Braises qui montent doucement du sol (écran titre, chargement).
+static func embers(amount := 36) -> CPUParticles2D:
+	var p := CPUParticles2D.new()
+	p.amount = amount
+	p.lifetime = 7.0
+	p.preprocess = 7.0
+	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	p.direction = Vector2(0, -1)
+	p.spread = 18.0
+	p.gravity = Vector2(0, -6)
+	p.initial_velocity_min = 25.0
+	p.initial_velocity_max = 60.0
+	p.scale_amount_min = 2.0
+	p.scale_amount_max = 4.0
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, 0.15, 0.7, 1.0])
+	ramp.colors = PackedColorArray([Color(1, 0.6, 0.25, 0), Color(1, 0.62, 0.3, 0.95), Color(0.95, 0.4, 0.15, 0.6), Color(0.6, 0.2, 0.1, 0)])
+	p.color_ramp = ramp
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	p.material = mat
+	return p
+
+
+## Place des braises sur toute la largeur de `holder`, au ras de son bas.
+static func attach_embers(holder: Control, amount := 36) -> void:
+	var p := embers(amount)
+	holder.add_child(p)
+	var fit := func() -> void:
+		p.position = Vector2(holder.size.x / 2.0, holder.size.y)
+		p.emission_rect_extents = Vector2(holder.size.x / 2.0, 4.0)
+	holder.resized.connect(fit)
+	fit.call()
