@@ -1,5 +1,5 @@
 extends Node
-## Multijoueur coopératif (2 à 4 joueurs) en ENet : un joueur héberge, les autres
+## Multijoueur coopératif (2 à 6 joueurs) en ENet : un joueur héberge, les autres
 ## le rejoignent avec son adresse IP.
 ##
 ## Répartition des rôles :
@@ -17,7 +17,7 @@ signal status_changed(text: String)
 signal disconnected(reason: String)
 
 const DEFAULT_PORT := 24680
-const MAX_PLAYERS := 4
+const MAX_PLAYERS := 6
 const GAME_SCENE := "res://scenes/main.tscn"
 const TITLE_SCENE := "res://scenes/title.tscn"
 

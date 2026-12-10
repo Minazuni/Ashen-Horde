@@ -67,9 +67,14 @@ var _player: Node3D
 
 func _ready() -> void:
 	add_to_group("spawner")
-	max_enemies = ENEMY_CAPS[GameData.graphics_quality()]
-	density = float(REFERENCE_CAP) / max_enemies
+	apply_quality(GameData.graphics_quality())
 	_player = get_tree().get_first_node_in_group("player")
+
+
+## Nombre d'ennemis à l'écran selon la qualité graphique (changeable en partie).
+func apply_quality(q: int) -> void:
+	max_enemies = ENEMY_CAPS[q]
+	density = float(REFERENCE_CAP) / max_enemies
 
 
 ## Applique les multiplicateurs d'une zone (voir zone_manager.gd).

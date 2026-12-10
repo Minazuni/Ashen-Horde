@@ -30,8 +30,10 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		yaw -= event.relative.x * mouse_sensitivity
-		pitch = clampf(pitch - event.relative.y * mouse_sensitivity,
+		# Réglage « Sensibilité de la souris » du menu Paramètres (1,0 = normal).
+		var sens: float = mouse_sensitivity * float(GameData.data.get("mouse_sens", 1.0))
+		yaw -= event.relative.x * sens
+		pitch = clampf(pitch - event.relative.y * sens,
 				deg_to_rad(min_pitch_deg), deg_to_rad(max_pitch_deg))
 	elif event is InputEventMouseButton and event.pressed \
 			and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not get_tree().paused:

@@ -3,6 +3,8 @@ extends Node3D
 ## Le décor de l'arène tourne lentement en fond.
 
 const UI := preload("res://scripts/ui_style.gd")
+const SettingsMenu := preload("res://scripts/settings_menu.gd")
+var _settings: Control
 const GAME_SCENE := "res://scenes/main.tscn"
 
 var _orbit := 0.6
@@ -34,6 +36,12 @@ func _ready() -> void:
 	_challenge_view = _build_challenge_view()
 	_codex_view = _build_codex_view()
 	_mp_view = _build_mp_view()
+	_settings = SettingsMenu.new()
+	_ui.add_child(_settings)
+	_settings.closed.connect(func() -> void:
+		var b := _main_view.find_child("Settings", true, false) as Button
+		if b and _main_view.visible:
+			b.grab_focus())
 	_show(_mp_view if Net.active or Net.last_error != "" else _main_view)
 	_update_knight_look(GameData.selected_class)
 	if "--smoke-test" in OS.get_cmdline_user_args():
@@ -80,83 +88,6 @@ func _first_button(node: Node) -> Button:
 		if found:
 			return found
 	return null
-
-
-## Réglage du volume au pour cent près : un curseur de 0 à 100 %, appliqué en direct
-## et gardé dans la sauvegarde quand on le relâche.
-func _volume_slider(label: String, key: String) -> Control:
-	var panel := PanelContainer.new()
-	var style := UI.box_style(Color(0.09, 0.08, 0.07, 0.95), Color(0.25, 0.2, 0.14))
-	style.content_margin_left = 14
-	style.content_margin_right = 14
-	style.content_margin_top = 6
-	style.content_margin_bottom = 8
-	panel.add_theme_stylebox_override("panel", style)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 2)
-	panel.add_child(col)
-	var head := HBoxContainer.new()
-	col.add_child(head)
-	var name_label := UI.label(label, 16, UI.BONE)
-	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(name_label)
-	var value_label := UI.label("", 16, UI.GOLD)
-	head.add_child(value_label)
-
-	var slider := HSlider.new()
-	slider.min_value = 0
-	slider.max_value = 100
-	slider.step = 1
-	slider.value = roundi(float(GameData.data.get(key, 0.7)) * 100.0)
-	slider.custom_minimum_size = Vector2(0, 22)
-	var track := StyleBoxFlat.new()
-	track.bg_color = Color(0.2, 0.17, 0.13)
-	track.set_corner_radius_all(3)
-	track.content_margin_top = 3
-	track.content_margin_bottom = 3
-	var fill := track.duplicate() as StyleBoxFlat
-	fill.bg_color = UI.BRONZE
-	var fill_hot := track.duplicate() as StyleBoxFlat
-	fill_hot.bg_color = UI.GOLD
-	slider.add_theme_stylebox_override("slider", track)
-	slider.add_theme_stylebox_override("grabber_area", fill)
-	slider.add_theme_stylebox_override("grabber_area_highlight", fill_hot)
-	slider.add_theme_icon_override("grabber", _knob(UI.BONE))
-	slider.add_theme_icon_override("grabber_highlight", _knob(UI.GOLD))
-	col.add_child(slider)
-
-	var show_value := func(v: float) -> void:
-		value_label.text = "coupé" if v <= 0.0 else "%d %%" % roundi(v)
-		value_label.add_theme_color_override("font_color", UI.BONE_DIM if v <= 0.0 else UI.GOLD)
-	show_value.call(slider.value)
-	slider.value_changed.connect(func(v: float) -> void:
-		GameData.data[key] = v / 100.0
-		Sound.apply_volumes()
-		show_value.call(v))
-	slider.drag_ended.connect(func(_changed: bool) -> void:
-		GameData.save_data()
-		Sound.play("click"))
-	# Clavier / molette : pas de drag_ended, on sauvegarde en quittant le curseur.
-	slider.focus_exited.connect(func() -> void: GameData.save_data())
-	return panel
-
-
-## Bouton rond du curseur de volume.
-func _knob(color: Color) -> ImageTexture:
-	var s := 16
-	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
-	var c := Vector2(s, s) * 0.5 - Vector2(0.5, 0.5)
-	for y in s:
-		for x in s:
-			var d := Vector2(x, y).distance_to(c)
-			if d <= s * 0.5 - 0.5:
-				img.set_pixel(x, y, color if d < s * 0.5 - 2.5 else color.darkened(0.45))
-	return ImageTexture.create_from_image(img)
-
-
-func _cycle_graphics() -> void:
-	GameData.set_graphics_quality((GameData.graphics_quality() + 1) % GameData.GRAPHICS_LEVELS.size())
-	get_tree().reload_current_scene()
 
 
 func _start_game(class_id: String) -> void:
@@ -215,25 +146,11 @@ func _build_main_view() -> Control:
 	var codex := UI.button("Bénédictions")
 	codex.pressed.connect(func(): _show(_codex_view))
 	menu.add_child(codex)
-	var graphics := UI.button("Graphismes : %s" % GameData.GRAPHICS_LEVELS[GameData.graphics_quality()])
-	graphics.pressed.connect(_cycle_graphics)
-	menu.add_child(graphics)
-	var attack := UI.button("")
-	var attack_text := func() -> void:
-		attack.text = "Attaque : %s" % ("automatique" if GameData.data.get("auto_attack", false) else "manuelle (clic)")
-	attack_text.call()
-	attack.pressed.connect(func() -> void:
-		GameData.data["auto_attack"] = not GameData.data.get("auto_attack", false)
-		GameData.save_data()
-		attack_text.call())
-	menu.add_child(attack)
-	var sound_row := HBoxContainer.new()
-	sound_row.add_theme_constant_override("separation", 8)
-	menu.add_child(sound_row)
-	for pair in [["Musique", "music_volume"], ["Effets", "sfx_volume"]]:
-		var vol := _volume_slider(pair[0], pair[1])
-		vol.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sound_row.add_child(vol)
+	# Graphismes, attaque, volumes, souris et touches (settings_menu.gd).
+	var settings := UI.button("Paramètres")
+	settings.name = "Settings"
+	settings.pressed.connect(func(): _settings.open())
+	menu.add_child(settings)
 	var quit := UI.button("Quitter")
 	quit.pressed.connect(func(): get_tree().quit())
 	menu.add_child(quit)

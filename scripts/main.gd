@@ -67,10 +67,10 @@ func _ready() -> void:
 	_weapon.manual = not GameData.data.get("auto_attack", false) and OS.get_cmdline_user_args().is_empty()
 	var hints: Array[String] = []
 	if _weapon.manual:
-		hints.append("Clic gauche : attaquer (maintiens pour attaquer en continu)")
+		hints.append("%s : attaquer (maintiens pour attaquer en continu)" % InputSetup.action_label("attack"))
 	for s in _skills.skills:
 		if Skills.AIM.has(s.id):
-			hints.append("Maintiens E ou R : choisis où lancer ton sort")
+			hints.append("Maintiens %s ou %s : choisis où lancer ton sort" % [InputSetup.action_label("skill_1"), InputSetup.action_label("skill_2")])
 			break
 	if not hints.is_empty() and OS.get_cmdline_user_args().is_empty():
 		get_tree().create_timer(1.2).timeout.connect(func() -> void:
@@ -130,7 +130,7 @@ func _apply_class(c: Dictionary) -> void:
 	_skills.setup(c.id, _player, _weapon, GameData.skill_choice(c.id))
 	_equipment.setup(GameData.selected_equipment(), _player, _weapon)
 	var slot: Dictionary = _equipment.item.duplicate()
-	slot.key = KEY_F
+	slot.action = "equipment"
 	_hud.setup_skills(_skills.skills + [slot])
 	_hud.set_class_name(c.name)
 
@@ -821,9 +821,13 @@ func _run_mp_test(net: Node) -> void:
 			var r = net.remotes.get(1)
 			if is_instance_valid(r):
 				_player.global_position = r.global_position + Vector3(1.0, 0.0, 0.0)
+				if i == 12:
+					print("MP client beacon=%s bar=%s" % [r._beacon.visible, r._bar.text])
 			await get_tree().create_timer(0.1).timeout
 	else:
-		await get_tree().create_timer(5.0).timeout
+		await get_tree().create_timer(1.8).timeout
+		print("MP host down_text=%s" % net._down_label.text)
+		await get_tree().create_timer(3.2).timeout
 	print("MP %s alive=%s" % [role, not _player.is_dead])
 	_save_screenshot("mp_%s_revive.png" % role)
 	# Fin de partie : tout le monde tombe.

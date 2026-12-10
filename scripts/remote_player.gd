@@ -12,6 +12,16 @@ const MODEL_SCALE := 0.78
 ## Temps passé près d'un allié à terre pour le relever.
 const REVIVE_TIME := 3.0
 const REVIVE_RANGE := 2.4
+const ARROW_HEIGHT := 3.05
+const BEACON_HEIGHT := 40.0
+
+
+## Vitesse de relève selon le nombre d'alliés autour du corps : 1 → 3 s,
+## 2 → 1,8 s, 3 → 1,3 s… (chaque aide en plus compte un peu moins).
+static func revive_speed(helpers: int) -> float:
+	if helpers <= 0:
+		return 0.0
+	return 1.0 + 0.65 * (helpers - 1)
 
 var peer_id := 0
 var player_name := "Joueur"
@@ -29,6 +39,12 @@ var _weapon: Node3D
 var _label: Label3D
 var _bar: Label3D
 var _light: OmniLight3D
+var _arrow: Label3D
+var _beacon: Node3D
+var _beacon_light: OmniLight3D
+var _time := 0.0
+## Nombre d'alliés en train de le relever (pour l'affichage).
+var revive_helpers := 0
 var _target_pos := Vector3.ZERO
 var _target_yaw := 0.0
 var _has_state := false
@@ -71,6 +87,64 @@ func _ready() -> void:
 
 	_label = _tag(player_name, 46, ember.lerp(Color.WHITE, 0.45), 2.65)
 	_bar = _tag("", 30, Color(0.85, 0.25, 0.2), 2.35)
+	_build_arrow()
+	_build_beacon()
+
+
+## Flèche aux couleurs de la classe, au-dessus du nom : taille fixe à l'écran
+## et visible à travers le décor, pour repérer ses alliés de loin.
+func _build_arrow() -> void:
+	_arrow = Label3D.new()
+	_arrow.text = "▼"
+	_arrow.font_size = 64
+	_arrow.modulate = ember.lerp(Color.WHITE, 0.2)
+	_arrow.outline_size = 14
+	_arrow.outline_modulate = Color(0, 0, 0, 0.9)
+	_arrow.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_arrow.no_depth_test = true
+	_arrow.fixed_size = true
+	_arrow.pixel_size = 0.0009
+	_arrow.render_priority = 2
+	_arrow.position = Vector3(0, ARROW_HEIGHT, 0)
+	add_child(_arrow)
+
+
+## Balise d'un allié à terre : colonne de lumière haute de 40 m, visible de loin.
+func _build_beacon() -> void:
+	_beacon = Node3D.new()
+	_beacon.visible = false
+	add_child(_beacon)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.no_depth_test = false
+	var glow := ember.lerp(Color(1.0, 0.95, 0.8), 0.45)
+	mat.albedo_color = Color(glow.r, glow.g, glow.b, 0.35)
+	# Colonne : un cœur fin et brillant dans un halo plus large et plus pâle.
+	for spec in [[0.18, 1.0], [0.55, 0.45]]:
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = spec[0] * 0.6
+		cyl.bottom_radius = spec[0]
+		cyl.height = BEACON_HEIGHT
+		cyl.radial_segments = 12
+		cyl.cap_top = false
+		cyl.cap_bottom = false
+		var m := mat.duplicate() as StandardMaterial3D
+		m.albedo_color.a *= spec[1]
+		var mi := MeshInstance3D.new()
+		mi.mesh = cyl
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position.y = BEACON_HEIGHT * 0.5
+		_beacon.add_child(mi)
+	_beacon_light = OmniLight3D.new()
+	_beacon_light.light_color = glow
+	_beacon_light.light_energy = 3.0
+	_beacon_light.omni_range = 7.0
+	_beacon_light.position = Vector3(0, 1.0, 0)
+	_beacon.add_child(_beacon_light)
 
 
 func _tag(text: String, size: int, color: Color, height: float) -> Label3D:
@@ -112,7 +186,10 @@ func apply_state(data: Array) -> void:
 		else:
 			add_to_group("heroes")
 			revive_progress = 0.0
+			revive_helpers = 0
 			_model.play("Idle", 0.1)
+		_beacon.visible = dead
+		_arrow.modulate = Color(1.0, 0.3, 0.25) if dead else ember.lerp(Color.WHITE, 0.2)
 	if not is_dead and anim != "":
 		_model.play(anim, 0.12, data[3])
 	_refresh_tag()
@@ -121,12 +198,22 @@ func apply_state(data: Array) -> void:
 func _process(delta: float) -> void:
 	global_position = global_position.lerp(_target_pos, clampf(18.0 * delta, 0.0, 1.0))
 	_model.rotation.y = lerp_angle(_model.rotation.y, _target_yaw, clampf(18.0 * delta, 0.0, 1.0))
+	_time += delta
+	# La flèche flotte doucement ; plus vite et plus haut quand l'allié est à terre.
+	var bob := sin(_time * (6.0 if is_dead else 3.0)) * (0.18 if is_dead else 0.1)
+	_arrow.position.y = (1.6 if is_dead else ARROW_HEIGHT) + bob
+	if _beacon.visible:
+		var pulse := 0.5 + 0.5 * sin(_time * 4.0)
+		_beacon_light.light_energy = 2.0 + 2.0 * pulse
+		_beacon.scale = Vector3(1.0 + 0.15 * pulse, 1.0, 1.0 + 0.15 * pulse)
 
 
 func _refresh_tag() -> void:
 	if is_dead:
 		if revive_progress > 0.0:
 			_bar.text = "Relève… %d %%" % roundi(revive_progress / REVIVE_TIME * 100.0)
+			if revive_helpers > 1:
+				_bar.text += "  (×%d)" % revive_helpers
 			_bar.modulate = Color(0.55, 0.95, 0.55)
 		else:
 			_bar.text = "À TERRE : reste près de lui pour le relever"
@@ -137,9 +224,10 @@ func _refresh_tag() -> void:
 		_bar.modulate = Color(0.85, 0.25, 0.2).lerp(Color(0.5, 0.9, 0.5), health / max_health)
 
 
-func set_revive_progress(value: float) -> void:
-	if not is_equal_approx(value, revive_progress):
+func set_revive_progress(value: float, helpers := 0) -> void:
+	if not is_equal_approx(value, revive_progress) or helpers != revive_helpers:
 		revive_progress = value
+		revive_helpers = helpers
 		_refresh_tag()
 
 

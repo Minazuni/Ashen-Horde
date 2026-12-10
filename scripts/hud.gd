@@ -23,6 +23,12 @@ signal codex_requested
 ## Bouton « Relancer » du menu de montée de niveau.
 signal reroll_requested
 var _codex: Control
+const SettingsMenu := preload("res://scripts/settings_menu.gd")
+var _settings: Control
+## Vrai tant que le menu Paramètres est ouvert.
+var in_settings: bool:
+	get:
+		return _settings != null and _settings.visible
 
 var _health_bar: ProgressBar
 var _health_label: Label
@@ -64,6 +70,11 @@ func _ready() -> void:
 	_build_pause_menu()
 	_build_toast()
 	_build_dash_ui()
+	# Touches changées dans les Paramètres : les textes « [E] » suivent.
+	InputSetup.bindings_changed.connect(func() -> void:
+		_dash_label.text = "Dash  [%s]" % InputSetup.action_labels("dash")
+		if not _skills_shown.is_empty():
+			setup_skills(_skills_shown))
 	_build_feel_ui()
 	_build_zone_ui()
 
@@ -191,14 +202,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		toggle_pause()
 		get_viewport().set_input_as_handled()
 	elif is_choosing and event is InputEventKey and event.pressed and not event.echo:
-		# Touches physiques 1/2/3 (rangée du haut, sans Maj en AZERTY) ou pavé numérique.
-		var keys := [KEY_1, KEY_2, KEY_3]
-		var pad := [KEY_KP_1, KEY_KP_2, KEY_KP_3]
-		for i in 3:
-			if event.physical_keycode == keys[i] or event.keycode == pad[i]:
-				_choose(i)
-				get_viewport().set_input_as_handled()
-				return
+		# Une bénédiction se prend uniquement au clic (pas de touche : on ne la prend
+		# pas par erreur en jouant). T relance les propositions.
 		if event.physical_keycode == KEY_T:
 			_reroll()
 			get_viewport().set_input_as_handled()
@@ -238,13 +243,16 @@ func _build_top_bar() -> void:
 	_health_bar = ProgressBar.new()
 	_health_bar.show_percentage = false
 	add_child(_health_bar)
-	_health_bar.position = Vector2(24, 24)
-	_health_bar.size = Vector2(320, 16)
+	_health_bar.position = Vector2(24, 18)
+	_health_bar.size = Vector2(460, 30)
 	_health_bar.add_theme_stylebox_override("background", _frame_style())
 	_health_bar.add_theme_stylebox_override("fill", _bar_style(BLOOD, 1))
-	_health_label = _label("", 14, BONE_DIM)
-	add_child(_health_label)
-	_health_label.position = Vector2(26, 42)
+	# Les PV s'écrivent dans la barre elle-même.
+	_health_label = _label("", 17, BONE)
+	_health_bar.add_child(_health_label)
+	_health_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_health_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_health_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 	# Temps au centre.
 	_time_label = _label("00:00", 26, BONE)
@@ -398,6 +406,19 @@ func _build_pause_menu() -> void:
 	var codex := _menu_button("Bénédictions")
 	codex.pressed.connect(func(): codex_requested.emit())
 	box.add_child(codex)
+	# Paramètres en pleine partie (en multijoueur, le héros reste intouchable tant
+	# que le menu pause est ouvert, voir main.gd).
+	var settings := _menu_button("Paramètres")
+	settings.pressed.connect(func() -> void:
+		_pause_root.visible = false
+		_settings.open())
+	box.add_child(settings)
+	_settings = SettingsMenu.new()
+	add_child(_settings)
+	_settings.closed.connect(func() -> void:
+		_pause_root.visible = is_paused
+		if is_paused:
+			settings.grab_focus())
 	var menu := _menu_button("Retour au menu")
 	menu.pressed.connect(func(): menu_requested.emit())
 	box.add_child(menu)
@@ -582,8 +603,8 @@ func update_dash(left: int, total: int, progress: float) -> void:
 
 func _build_dash_ui() -> void:
 	# Lettre réellement imprimée sur la touche (A en AZERTY, Q en QWERTY).
-	var key := OS.get_keycode_string(DisplayServer.keyboard_get_label_from_physical(KEY_Q))
-	_dash_label = _label("Dash  [%s / Maj]" % key, 15, BONE_DIM)
+	var key := InputSetup.action_labels("dash")
+	_dash_label = _label("Dash  [%s]" % key, 15, BONE_DIM)
 	add_child(_dash_label)
 	_dash_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	_dash_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -659,7 +680,11 @@ var _skill_slots: Array = []
 
 
 ## Crée une case par compétence, au-dessus du dash : touche, nom et recharge.
+var _skills_shown: Array = []
+
+
 func setup_skills(skills: Array) -> void:
+	_skills_shown = skills
 	if _skill_box == null:
 		_skill_box = HBoxContainer.new()
 		_skill_box.alignment = BoxContainer.ALIGNMENT_END
@@ -673,16 +698,16 @@ func setup_skills(skills: Array) -> void:
 	for slot in _skill_slots:
 		slot.panel.queue_free()
 	_skill_slots.clear()
-	var keys := [KEY_E, KEY_R]
+	var actions := ["skill_1", "skill_2"]
 	for i in skills.size():
-		var keycode: int = skills[i].get("key", keys[mini(i, keys.size() - 1)])
+		var action: String = skills[i].get("action", actions[mini(i, actions.size() - 1)])
 		var panel := PanelContainer.new()
 		panel.custom_minimum_size = Vector2(180, 44)
 		panel.add_theme_stylebox_override("panel", _frame_style())
 		var box := VBoxContainer.new()
 		box.add_theme_constant_override("separation", 4)
 		panel.add_child(box)
-		var key := OS.get_keycode_string(DisplayServer.keyboard_get_label_from_physical(keycode))
+		var key := InputSetup.action_label(action)
 		var title := _label("[%s]  %s" % [key, skills[i].name], 15, GOLD)
 		title.tooltip_text = skills[i].desc
 		box.add_child(title)
@@ -691,7 +716,7 @@ func setup_skills(skills: Array) -> void:
 		bar.custom_minimum_size = Vector2(0, 8)
 		bar.max_value = 1.0
 		bar.add_theme_stylebox_override("background", _frame_style())
-		bar.add_theme_stylebox_override("fill", _bar_style(skills[i].get("color", GOLD) if skills[i].has("key") else GOLD, 1))
+		bar.add_theme_stylebox_override("fill", _bar_style(skills[i].get("color", GOLD) if skills[i].has("action") else GOLD, 1))
 		box.add_child(bar)
 		_skill_box.add_child(panel)
 		_skill_slots.append({"panel": panel, "title": title, "bar": bar})
