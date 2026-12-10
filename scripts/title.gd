@@ -42,6 +42,11 @@ func _ready() -> void:
 		_mp_test_lobby(true)
 	elif "--mp-join" in OS.get_cmdline_user_args():
 		_mp_test_lobby(false)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--mp-bench="):
+			_mp_bench_lobby(int(a.substr(11)))
+		elif a == "--mp-bench-join":
+			_mp_bench_lobby(0)
 
 
 func _process(delta: float) -> void:
@@ -995,3 +1000,25 @@ func _mp_test_lobby(as_host: bool) -> void:
 			if Net.players.size() >= 2:
 				break
 		print("MP joined players=%d class=%s" % [Net.players.size(), Net.players.get(Net.my_id(), {}).get("class", "?")])
+
+
+## Banc d'essai multijoueur (voir bench.gd) : l'hôte attend `players - 1` invités sur
+## 127.0.0.1, puis lance la partie. `players` = 0 : on rejoint. Le pseudo n'est pas
+## enregistré. Classe : --class=<id> (sinon une classe différente par joueur).
+func _mp_bench_lobby(players: int) -> void:
+	var as_host := players > 0
+	GameData.data["player_name"] = "Hote" if as_host else "Invite%d" % (OS.get_process_id() % 100)
+	var ranged := ["pyro", "ranger", "warden", "wraith", "necro"]
+	GameData.selected_class = preload("res://scripts/bench.gd").arg_value("class", ranged[OS.get_process_id() % ranged.size()])
+	if as_host:
+		Net.host(Net.DEFAULT_PORT + 7)
+		for i in 600:
+			await get_tree().create_timer(0.1).timeout
+			if Net.players.size() >= players:
+				break
+		print("BENCH lobby players=%d" % Net.players.size())
+		await get_tree().create_timer(0.5).timeout
+		Net.start_game()
+	else:
+		await get_tree().create_timer(1.0).timeout
+		Net.join("127.0.0.1", Net.DEFAULT_PORT + 7)

@@ -10,6 +10,9 @@ const Skills := preload("res://scripts/skills.gd")
 const Equipment := preload("res://scripts/equipment.gd")
 const NetGame := preload("res://scripts/net_game.gd")
 const DeathFeast := preload("res://scripts/death_feast.gd")
+const Bench := preload("res://scripts/bench.gd")
+const ProjectileSystem := preload("res://scripts/projectile_system.gd")
+const EnemyRenderer := preload("res://scripts/enemy_renderer.gd")
 const BUFF_DURATION := 8.0
 const HEART_HEAL := 30.0
 const BOMB_RADIUS := 8.0
@@ -56,12 +59,22 @@ var _equipment: Node
 
 
 func _ready() -> void:
+	var renderer := EnemyRenderer.new()
+	renderer.name = "EnemyRenderer"
+	add_child(renderer)
+	var projectiles := ProjectileSystem.new()
+	projectiles.name = "Projectiles"
+	add_child(projectiles)
 	_skills = Skills.new()
 	_skills.name = "Skills"
 	_player.add_child(_skills)
 	_equipment = Equipment.new()
 	_equipment.name = "Equipment"
 	_player.add_child(_equipment)
+	# Tests : --class=<id> force la classe (ex. --late --class=pyro).
+	var forced := Bench.arg_value("class", "")
+	if forced != "":
+		GameData.selected_class = forced
 	_apply_class(GameData.get_class_data(GameData.selected_class))
 	# Attaque manuelle (clic / maintien), sauf option « automatique » ou test automatique.
 	_weapon.manual = not GameData.data.get("auto_attack", false) and OS.get_cmdline_user_args().is_empty()
@@ -96,6 +109,12 @@ func _ready() -> void:
 		add_child(net_game)
 		if "--mp-host" in OS.get_cmdline_user_args() or "--mp-join" in OS.get_cmdline_user_args():
 			_run_mp_test(net_game)
+	var args := OS.get_cmdline_user_args()
+	if "--late" in args or Bench.arg_value("mp-bench", "") != "" or "--mp-bench-join" in args:
+		var bench := Bench.new()
+		bench.name = "Bench"
+		bench.main = self
+		add_child(bench)
 	if "--stress" in OS.get_cmdline_user_args():
 		_run_stress_test()
 	if "--jump-test" in OS.get_cmdline_user_args():
@@ -424,7 +443,7 @@ func _smoke_test_zones() -> void:
 	_save_screenshot("smoke_rarity.png")
 	_hud._choose(2)
 	for id in ["d_nova", "d_vampire", "d_shadow", "d_fury", "d_storm", "d_phoenix", "d_titan", "d_hourglass",
-			"crit", "armor", "xp_gain", "skill_power", "leech", "knockback", "reroll",
+			"crit", "ferocity", "crit_power", "d_reaper", "armor", "xp_gain", "skill_power", "leech", "knockback", "reroll",
 			"skill_area", "skill_echo", "skill_heal", "skill_haste", "skill_flow", "d_ritual", "d_twin"]:
 		_on_upgrade_chosen_silent(id)
 	print("SMOKE new_upgrades crit=%.2f armor=%.2f xp_mult=%.2f power=%.2f heal_kill=%.1f knock=%.2f storm=%s revives=%d cd_mult=%.2f" % [

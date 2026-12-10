@@ -13,14 +13,33 @@ signal enemy_spawned(enemy: Node3D)
 @export var arena_half_size := 88.0
 @export var base_interval := 1.0
 @export var min_interval := 0.2
-## Plafond d'ennemis en vie en même temps, selon la qualité graphique (Basse,
-## Moyenne, Haute, Ultra) : chaque squelette animé coûte cher à afficher.
-const ENEMY_CAPS := [40, 50, 60, 65]
+## Plafond d'ennemis en vie en même temps en pleine partie, selon la qualité graphique
+## (Basse, Moyenne, Haute, Ultra). Les morts-vivants sont dessinés par le GPU
+## (enemy_renderer.gd) : ce sont surtout leur déplacement et le réseau qui coûtent.
+const ENEMY_CAPS := [50, 70, 90, 110]
+## Le plafond grandit avec le temps : CAP_START de sa valeur au début, CAP_END au bout
+## de CAP_RAMP secondes. Chaque joueur en plus l'augmente de CAP_PER_PLAYER.
+const CAP_START := 0.55
+const CAP_END := 1.3
+const CAP_RAMP := 1500.0
+const CAP_PER_PLAYER := 0.2
 ## Plafond de référence pour lequel l'équilibrage a été fait. Sous ce plafond, chaque
 ## ennemi vaut plus (vie gagnée avec le temps, XP, dégâts) : la partie reste aussi dure
 ## et on monte de niveau aussi vite, avec moins de monde à l'écran.
-const REFERENCE_CAP := 90
-var max_enemies := 90
+const REFERENCE_CAP := 110
+## Vie gagnée avec le temps : +1 toutes les HP_STEP s, multipliée par
+## (1 + temps / HP_ACCEL) : les ennemis deviennent de plus en plus coriaces.
+const HP_STEP := 45.0
+const HP_ACCEL := 600.0
+var _cap := 60
+## Faux dès qu'un test impose son plafond (max_enemies = …).
+var auto_cap := true
+var max_enemies: int:
+	get:
+		return _cap
+	set(v):
+		_cap = v
+		auto_cap = false
 ## REFERENCE_CAP / max_enemies (1 = aucune compensation).
 var density := 1.0
 ## Les ennemis plus loin que ça du joueur sont replacés autour de lui.
@@ -67,9 +86,23 @@ var _player: Node3D
 
 func _ready() -> void:
 	add_to_group("spawner")
-	max_enemies = ENEMY_CAPS[GameData.graphics_quality()]
-	density = float(REFERENCE_CAP) / max_enemies
+	density = float(REFERENCE_CAP) / ENEMY_CAPS[GameData.graphics_quality()]
+	_update_cap()
 	_player = get_tree().get_first_node_in_group("player")
+
+
+## Plafond du moment : qualité graphique, temps écoulé et nombre de joueurs.
+func _update_cap() -> void:
+	if not auto_cap:
+		return
+	var t := CAP_START + (CAP_END - CAP_START) * minf(elapsed / CAP_RAMP, 1.0)
+	var players := 1.0 + CAP_PER_PLAYER * (Net.player_count() - 1)
+	_cap = roundi(ENEMY_CAPS[GameData.graphics_quality()] * t * players)
+
+
+## Vie gagnée avec le temps (avant les multiplicateurs de zone).
+func hp_bonus() -> float:
+	return floorf(elapsed / HP_STEP) * (1.0 + elapsed / HP_ACCEL)
 
 
 ## Applique les multiplicateurs d'une zone (voir zone_manager.gd).
@@ -94,6 +127,7 @@ func _physics_process(delta: float) -> void:
 	_recycle_timer -= delta
 	if _recycle_timer <= 0.0 and is_instance_valid(_player):
 		_recycle_timer = 1.0
+		_update_cap()
 		_recycle_stragglers()
 	if _timer > 0.0 or not is_instance_valid(_player) or enemy_scene == null:
 		return
@@ -109,7 +143,7 @@ func _physics_process(delta: float) -> void:
 ## Fait apparaître un ennemi à cet endroit (ramené dans l'arène).
 func spawn_at(pos: Vector3, kind := "") -> Node3D:
 	var enemy := enemy_scene.instantiate()
-	var bonus := floorf(elapsed / 45.0)
+	var bonus := hp_bonus()
 	var xp_k := apply_kind(enemy, kind if kind != "" else _roll_kind())
 	enemy.eye_color = eye_color
 	# Les ennemis du début restent à 1 PV (tués d'un coup) : seule la vie gagnée avec

@@ -131,6 +131,9 @@ func on_fx(id: int, kind: String, args: Array) -> void:
 	match kind:
 		"shot":
 			r.shot(args[0], args[1], args[2])
+		"volley":
+			for d in args[1]:
+				r.shot(args[0], d, args[2])
 		"slash":
 			r.slash(args[0], args[1], args[2], args[3])
 		"gesture":
@@ -196,7 +199,11 @@ func _host_tick(delta: float) -> void:
 
 func _send_snapshot() -> void:
 	var ids := PackedInt32Array()
-	var data := PackedFloat32Array()
+	# Position au centimètre et cap en 1/10000 de radian, sur 16 bits chacun :
+	# 8 octets par ennemi au lieu de 16 (l'arène tient dans ±327 m).
+	var data := PackedByteArray()
+	data.resize(enemies.size() * 8)
+	var o := 0
 	for id in enemies.keys():
 		var e = enemies[id]
 		if not is_instance_valid(e) or not e.is_in_group("enemies"):
@@ -204,7 +211,12 @@ func _send_snapshot() -> void:
 			continue
 		var p: Vector3 = e.global_position
 		ids.append(id)
-		data.append_array([p.x, p.y, p.z, e.rotation.y])
+		data.encode_s16(o, clampi(roundi(p.x * 100.0), -32768, 32767))
+		data.encode_s16(o + 2, clampi(roundi(p.y * 100.0), -32768, 32767))
+		data.encode_s16(o + 4, clampi(roundi(p.z * 100.0), -32768, 32767))
+		data.encode_s16(o + 6, roundi(wrapf(e.rotation.y, -PI, PI) * 10000.0))
+		o += 8
+	data.resize(o)
 	var boss_hp := -1.0
 	if is_instance_valid(zones.boss) and zones.boss.health > 0.0:
 		boss_hp = zones.boss.health
@@ -270,12 +282,13 @@ func on_enemies_died(ids: PackedInt32Array) -> void:
 			e.remote_die()
 
 
-func on_snapshot(ids: PackedInt32Array, data: PackedFloat32Array, world: Array) -> void:
+func on_snapshot(ids: PackedInt32Array, data: PackedByteArray, world: Array) -> void:
 	for i in ids.size():
 		var e = enemies.get(ids[i])
 		if is_instance_valid(e) and e.puppet:
-			e.net_pos = Vector3(data[i * 4], data[i * 4 + 1], data[i * 4 + 2])
-			e.net_yaw = data[i * 4 + 3]
+			var o := i * 8
+			e.net_pos = Vector3(data.decode_s16(o), data.decode_s16(o + 2), data.decode_s16(o + 4)) * 0.01
+			e.net_yaw = data.decode_s16(o + 6) * 0.0001
 	zones.time_left = world[0]
 	if world[2] >= 0.0 and is_instance_valid(zones.boss) and zones.boss.puppet:
 		zones.boss.health = minf(zones.boss.health, world[2])
