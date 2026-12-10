@@ -48,6 +48,7 @@ func _gather() -> void:
 	var count := found.size()
 	for i in count:
 		var e: Node3D = found[i][1]
+		e.use_skeleton_model()  # rendu GPU : on lui rend un vrai squelette pour ces gestes
 		var anim: AnimationPlayer = e._anim
 		for n in FEAST_ANIMS + GLOAT_ANIMS + ["Walking_A"]:
 			e.slim_animation(anim, n)

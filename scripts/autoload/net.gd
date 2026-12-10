@@ -318,7 +318,7 @@ func enemies_died(ids: PackedInt32Array) -> void:
 
 
 @rpc("authority", "call_remote", "unreliable_ordered", 2)
-func snapshot(ids: PackedInt32Array, data: PackedFloat32Array, world: Array) -> void:
+func snapshot(ids: PackedInt32Array, data: PackedByteArray, world: Array) -> void:
 	if game:
 		game.on_snapshot(ids, data, world)
 

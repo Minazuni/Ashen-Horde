@@ -30,6 +30,7 @@ var _spinner: Node3D
 
 
 func _ready() -> void:
+	add_to_group("projectiles")
 	body_entered.connect(_on_body_entered)
 	if visual:
 		# Arme physique : pas de braise ni de traînée de particules.

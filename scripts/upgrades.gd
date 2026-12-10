@@ -18,8 +18,10 @@ const DIAMOND := {"id": "diamond", "name": "Diamant", "color": Color(0.55, 0.95,
 const LIST := [
 	{"id": "damage", "name": "Puissance", "desc": "+%s dégât par projectile", "value": 1.0, "kind": "flat", "max": 10},
 	{"id": "fire_rate", "name": "Cadence", "desc": "Tire %s plus vite", "value": 15.0, "kind": "pct", "max": 8},
-	{"id": "multishot", "name": "Salve", "desc": "+%s projectile par tir", "value": 1.0, "kind": "int", "max": 5},
+	{"id": "multishot", "name": "Salve", "desc": "+%s projectile par tir", "value": 1.0, "kind": "int", "max": 2},
 	{"id": "pierce", "name": "Perforation", "desc": "Les projectiles traversent +%s ennemi", "value": 1.0, "kind": "int", "max": 4},
+	{"id": "ferocity", "name": "Férocité", "desc": "+%s de dégâts", "value": 12.0, "kind": "pct", "max": 8},
+	{"id": "crit_power", "name": "Exécution", "desc": "+%s de dégâts des coups critiques", "value": 25.0, "kind": "pct", "max": 4},
 	{"id": "range", "name": "Longue vue", "desc": "+%s de portée de tir", "value": 20.0, "kind": "pct", "max": 5},
 	{"id": "speed", "name": "Agilité", "desc": "+%s de vitesse de déplacement", "value": 10.0, "kind": "pct", "max": 5},
 	{"id": "max_health", "name": "Vitalité", "desc": "+%s PV max (et soigne autant)", "value": 20.0, "kind": "flat", "max": 10},
@@ -55,7 +57,9 @@ const DIAMONDS := [
 	{"id": "d_shadow", "name": "Pas de l'ombre",
 		"desc": "+1 dash, recharge 2x plus rapide ; tes dashs taillent les ennemis traversés (5x tes dégâts)"},
 	{"id": "d_fury", "name": "Furie du damné",
-		"desc": "Dégâts x1,6, cadence +40 %, +2 projectiles par tir"},
+		"desc": "Dégâts x2, cadence +40 %"},
+	{"id": "d_reaper", "name": "Faux du moissonneur",
+		"desc": "Dégâts x1,5 ; +10 % de critique ; les critiques infligent x3 au lieu de x2"},
 	{"id": "d_storm", "name": "Orage maudit",
 		"desc": "Toutes les 1,5 s, un éclair frappe un ennemi proche (6x tes dégâts, petite zone)"},
 	{"id": "d_phoenix", "name": "Cendres du phénix",
@@ -156,6 +160,10 @@ static func apply(option: Dictionary, player: Node, weapon: Node, main: Node = n
 			weapon.projectile_count += int(a)
 		"pierce":
 			weapon.pierce += int(a)
+		"ferocity":
+			weapon.damage *= 1.0 + a / 100.0
+		"crit_power":
+			weapon.crit_mult += a / 100.0
 		"range":
 			weapon.attack_range *= 1.0 + a / 100.0
 		"speed":
@@ -236,9 +244,12 @@ static func apply(option: Dictionary, player: Node, weapon: Node, main: Node = n
 			player.dash_recharge *= 0.5
 			player.dash_damage_mult = 5.0
 		"d_fury":
-			weapon.damage *= 1.6
+			weapon.damage *= 2.0
 			weapon.fire_interval = maxf(weapon.fire_interval / 1.4, 0.06)
-			weapon.projectile_count += 2
+		"d_reaper":
+			weapon.damage *= 1.5
+			weapon.crit_chance += 0.1
+			weapon.crit_mult += 1.0
 		"d_storm":
 			if main:
 				main.storm_enabled = true
@@ -259,6 +270,7 @@ static func apply(option: Dictionary, player: Node, weapon: Node, main: Node = n
 ## Textes des améliorations d'arme pour l'épée du chevalier (même effet, autres mots).
 const SWORD_TEXT := {
 	"damage": ["Tranchant", "+%s dégât par coup d'épée"],
+	"ferocity": ["Férocité", "+%s de dégâts de l'épée"],
 	"fire_rate": ["Moulinet", "Frappe %s plus vite"],
 	"multishot": ["Grand arc", "Élargit l'arc du coup de %s x 45°"],
 	"pierce": ["Lame longue", "Allonge la lame de %s x 15 %%"],
@@ -293,7 +305,7 @@ const CATEGORIES := {
 }
 const CATEGORY_OF := {
 	"damage": "weapon", "fire_rate": "weapon", "multishot": "weapon", "pierce": "weapon",
-	"range": "weapon", "crit": "weapon", "knockback": "weapon",
+	"range": "weapon", "crit": "weapon", "ferocity": "weapon", "crit_power": "weapon", "knockback": "weapon",
 	"max_health": "survival", "regen": "survival", "armor": "survival", "leech": "survival",
 	"speed": "mobility", "jump": "mobility", "dash_distance": "mobility", "dash_charges": "mobility",
 	"magnet": "utility", "xp_gain": "utility", "reroll": "utility",
@@ -357,6 +369,10 @@ static func preview(option: Dictionary, player: Node, weapon: Node, main: Node =
 				return {"label": "Allonge de la lame", "before": _n(weapon._sword_reach()) + " m",
 					"after": _n(weapon.attack_range * (1.0 + 0.15 * (weapon.pierce + int(a)))) + " m"}
 			return {"label": "Ennemis traversés", "before": str(weapon.pierce), "after": str(weapon.pierce + int(a))}
+		"ferocity":
+			return {"label": "Dégâts", "before": _n(weapon.damage), "after": _n(weapon.damage * (1.0 + a / 100.0))}
+		"crit_power":
+			return {"label": "Dégâts critiques", "before": "x" + _n(weapon.crit_mult, 2), "after": "x" + _n(weapon.crit_mult + a / 100.0, 2)}
 		"range":
 			return {"label": "Portée", "before": _n(weapon.attack_range) + " m", "after": _n(weapon.attack_range * (1.0 + a / 100.0)) + " m"}
 		"speed":

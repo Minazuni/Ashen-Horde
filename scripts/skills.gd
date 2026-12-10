@@ -278,8 +278,10 @@ func _gesture(anim: String, speed := 2.0) -> void:
 ## Tire `count` projectiles de l'arme en cercle, avec `pierce_bonus` en plus.
 func _ring_of_shots(count: int, pierce_bonus: int) -> void:
 	_weapon.pierce += pierce_bonus
+	var dirs := PackedVector3Array()
 	for k in count:
-		_weapon._fire(Vector3.FORWARD.rotated(Vector3.UP, TAU * k / count))
+		dirs.append(Vector3.FORWARD.rotated(Vector3.UP, TAU * k / count))
+	_weapon.fire_volley(dirs)
 	_weapon.pierce -= pierce_bonus
 
 

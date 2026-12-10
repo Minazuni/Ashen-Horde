@@ -7,6 +7,8 @@ signal died(enemy: Node3D)
 const Pickup := preload("res://scripts/pickup.gd")
 const DamageNumber := preload("res://scripts/damage_number.gd")
 const MAX_GEMS := 120
+## Bonus au sol au plus (chacun porte sa propre lumière) : au-delà, plus de butin.
+const MAX_PICKUPS := 24
 const MAX_DAMAGE_NUMBERS := 30
 const ModelStyle := preload("res://scripts/model_style.gd")
 ## Modèles des morts-vivants. scale : ramène les ~2,2 m KayKit à la taille du jeu.
@@ -48,7 +50,15 @@ var variant := "minion"
 var eye_color := Color(1.0, 0.15, 0.05)
 ## Durée pendant laquelle il sort de terre (immobile, inoffensif).
 var spawn_time := 0.9
-var _anim: AnimationPlayer
+## AnimationPlayer (squelette) ou lecteur GPU (Vat.Player) selon `_vat`.
+var _anim
+const VatPlayer := preload("res://scripts/autoload/vat.gd").Player
+var _vat := false
+var _vat_base := Transform3D.IDENTITY
+var _model_node: Node3D
+var _renderer: Node
+## Éclat blanc restant après un coup (rendu GPU).
+var _flash_time := 0.0
 var _move_anim := ""
 var _ref_speed := 5.0
 var _anim_accum := 0.0
@@ -211,7 +221,7 @@ func _drop_gem() -> void:
 		gem.position = Terrain.on_ground(global_position)
 		# Différé : on peut être en plein calcul physique (collision du projectile).
 		get_tree().current_scene.add_child.call_deferred(gem)
-	if randf() < pickup_chance:
+	if randf() < pickup_chance and get_tree().get_node_count_in_group("pickups") < MAX_PICKUPS:
 		var pickup := Pickup.new()
 		pickup.kind = Pickup.random_kind()
 		pickup.position = Terrain.on_ground(global_position + Vector3(0.6, 0.0, 0.0))
@@ -222,9 +232,12 @@ func _drop_gem() -> void:
 func _hit_feedback(amount: float, knockback: Vector3) -> void:
 	knockback.y = 0.0
 	_knock += knockback * knockback_scale
-	for m in _meshes:
-		m.material_overlay = _flash_mat
-	get_tree().create_timer(0.07, false).timeout.connect(_end_flash)
+	if _vat:
+		_flash_time = 0.07
+	else:
+		for m in _meshes:
+			m.material_overlay = _flash_mat
+		get_tree().create_timer(0.07, false).timeout.connect(_end_flash)
 	# Les chiffres sont ajoutés en différé : la limite globale ne voit pas ceux du
 	# même coup (un coup d'épée en touche 40). On en crée donc 4 par image au plus.
 	var frame := Engine.get_physics_frames()
@@ -249,6 +262,62 @@ func _end_flash() -> void:
 # ---------- modèle animé ----------
 
 func _build_model() -> void:
+	if not _try_vat():
+		_build_skeleton()
+
+
+## Animation sur le GPU (autoload/vat.gd) si le modèle est déjà cuit : aucun nœud de
+## modèle, l'ennemi est dessiné par enemy_renderer.gd.
+func _try_vat() -> bool:
+	if not Vat.ready_for(variant):
+		return false
+	var renderer := get_tree().get_first_node_in_group("enemy_renderer")
+	if renderer == null:
+		return false
+	var v: Dictionary = VARIANTS.get(variant, VARIANTS.minion)
+	var d: Dictionary = Vat.data(variant)
+	_vat = true
+	_model_node = $Model
+	_vat_base = Transform3D(Basis(Vector3.UP, PI).scaled(Vector3.ONE * v.scale * model_scale), Vector3.ZERO) * d.xform
+	_anim = VatPlayer.new(d.anims)
+	_move_anim = v.move
+	_ref_speed = v.ref_speed
+	if eye_color != renderer.eye_color:
+		renderer.set_eye_color(eye_color)
+	renderer.register(self)
+	_renderer = renderer
+	if spawn_time > 0.0 and _anim.has_animation("Spawn_Ground_Skeletons"):
+		_anim.play("Spawn_Ground_Skeletons")
+		_anim.speed_scale = 1.6
+	else:
+		spawn_time = 0.0
+		_anim.play(_move_anim)
+	return true
+
+
+## Position du modèle pour le rendu GPU (interpolée entre deux images physiques).
+func vat_transform() -> Transform3D:
+	return _model_node.get_global_transform_interpolated() * _vat_base
+
+
+## Écran de mort : la scène DeathFeast anime quelques squelettes avec d'autres gestes,
+## qui ne sont pas cuits. On leur rend un vrai squelette animé.
+func use_skeleton_model() -> void:
+	if not _vat:
+		return
+	_vat = false
+	if _renderer and is_instance_valid(_renderer):
+		_renderer.unregister(self)
+	_build_skeleton()
+	_meshes = find_children("*", "MeshInstance3D", true, false)
+
+
+func _exit_tree() -> void:
+	if _vat and _renderer and is_instance_valid(_renderer):
+		_renderer.unregister(self)
+
+
+func _build_skeleton() -> void:
 	var v: Dictionary = VARIANTS.get(variant, VARIANTS.minion)
 	var model: Node3D = v.scene.instantiate()
 	model.scale = Vector3.ONE * v.scale * model_scale
@@ -298,6 +367,10 @@ func _die() -> void:
 
 
 func _process(delta: float) -> void:
+	if _vat:
+		_anim.advance(delta)
+		_flash_time -= delta
+		return
 	if _anim == null or _anim.callback_mode_process != AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL:
 		return
 	_anim_accum += delta

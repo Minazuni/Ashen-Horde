@@ -51,6 +51,8 @@ var fire_rate_multiplier := 1.0
 var skill_rate_mult := 1.0
 ## Chance de coup critique (dégâts x2) et multiplicateur de recul (améliorations).
 var crit_chance := 0.0
+## Multiplicateur des coups critiques (x2 de base ; Exécution, Faux du moissonneur).
+var crit_mult := 2.0
 var knockback_mult := 1.0
 ## Multiplicateur temporaire des dégâts (Étendard de guerre).
 var damage_mult := 1.0
@@ -90,6 +92,7 @@ func _physics_process(delta: float) -> void:
 	_gesture(STYLES.get(style, STYLES.orb))
 	_shot_sound()
 
+	var dirs := PackedVector3Array()
 	for i in projectile_count:
 		var target: Node3D = targets[i % targets.size()]
 		var aim := target.global_position + Vector3.UP * 0.7 - _origin()
@@ -98,7 +101,8 @@ func _physics_process(delta: float) -> void:
 		if extra > 0:
 			var side := 1.0 if extra % 2 == 1 else -1.0
 			aim = aim.rotated(Vector3.UP, side * deg_to_rad(12.0) * ceilf(extra / 2.0))
-		_fire(aim.normalized())
+		dirs.append(aim.normalized())
+	fire_volley(dirs)
 
 
 ## Point de départ des projectiles : le bout du bâton pour la magie, la main sinon.
@@ -111,10 +115,17 @@ func _origin() -> Vector3:
 
 
 func _fire(direction: Vector3) -> void:
+	fire_volley(PackedVector3Array([direction]))
+
+
+## Tire une salve (un projectile par direction). En multijoueur, la salve entière part
+## aux alliés en un seul message (avant : un message par projectile).
+func fire_volley(dirs: PackedVector3Array) -> void:
 	var origin := _origin()
-	_spawn_projectile(origin, direction, false)
-	if Net.game:
-		Net.game.send_fx("shot", [origin, direction, style])
+	for d in dirs:
+		_spawn_projectile(origin, d, false)
+	if Net.game and not dirs.is_empty():
+		Net.game.send_fx("volley", [origin, dirs, style])
 
 
 ## Tir d'un allié rejoué chez soi : même image, aucun dégât.
@@ -122,25 +133,47 @@ func fire_cosmetic(origin: Vector3, direction: Vector3) -> void:
 	_spawn_projectile(origin, direction, true)
 
 
+## Dégâts par défaut d'un projectile qui n'en précise pas (ancienne scène).
+const BASE_KNOCKBACK := 6.0
+const BASE_LIFETIME := 2.0
+
+
 func _spawn_projectile(origin: Vector3, direction: Vector3, cosmetic: bool) -> void:
+	var system := get_tree().get_first_node_in_group("projectile_system")
+	if system == null:
+		return
 	var cfg: Dictionary = STYLES.get(style, STYLES.orb)
-	var projectile := projectile_scene.instantiate()
-	projectile.direction = direction
-	projectile.damage = 0.0 if cosmetic else hit_damage()
-	projectile.cosmetic = cosmetic
-	projectile.pierce = pierce
-	projectile.speed = cfg.speed
-	projectile.knockback = cfg.get("knockback", projectile.knockback) * knockback_mult
-	projectile.homing = cfg.get("homing", 0.0)
-	projectile.position = origin + direction * 0.4
+	system.spawn(origin + direction * 0.4, direction, _look_for(system, cfg), cfg.speed,
+		0.0 if cosmetic else hit_damage(), pierce, cfg.get("knockback", BASE_KNOCKBACK) * knockback_mult,
+		cfg.get("homing", 0.0), cfg.get("spin", 0.0), cosmetic,
+		minf(BASE_LIFETIME, (attack_range + 4.0) / cfg.speed) if cosmetic else BASE_LIFETIME)
+
+
+## Apparence des projectiles de cette arme (modèle 3D ou braise), créée une fois.
+func _look_for(system: Node, cfg: Dictionary) -> int:
 	if cfg.scene != "":
-		projectile.visual = _weapon_model(cfg.scene)
-		projectile.visual.scale = Vector3.ONE * cfg.scale
-		projectile.spin = cfg.get("spin", 0.0)
-		projectile.flip = cfg.get("flip", false)
-	elif projectile_material:
-		projectile.core_material = projectile_material
-	get_tree().current_scene.add_child(projectile)
+		var key := "%s/%s" % [style, color.to_html()]
+		var base := Transform3D(Basis(Vector3.RIGHT, PI / 2.0 if cfg.get("flip", false) else -PI / 2.0) 				.scaled(Vector3.ONE * cfg.scale), Vector3.ZERO)
+		if system._looks.has(key):
+			return system._looks[key]
+		return system.look_index(key, _weapon_model(cfg.scene), null, base)
+	var mat: Material = projectile_material
+	if mat == null:
+		mat = _default_core()
+	return system.look_index("orb/%d" % mat.get_instance_id(), null, mat)
+
+
+static var _core_mat: StandardMaterial3D
+
+
+static func _default_core() -> StandardMaterial3D:
+	if _core_mat == null:
+		_core_mat = StandardMaterial3D.new()
+		_core_mat.albedo_color = Color(1, 0.8, 0.45)
+		_core_mat.emission_enabled = true
+		_core_mat.emission = Color(1, 0.55, 0.15)
+		_core_mat.emission_energy_multiplier = 8.0
+	return _core_mat
 
 
 ## Modèle 3D d'un projectile, habillé comme les armes des héros.
@@ -296,10 +329,10 @@ func _find_nearest_enemies(count: int, max_range: float) -> Array:
 	return result
 
 
-## Dégâts d'un coup : doublés en cas de coup critique.
+## Dégâts d'un coup : multipliés par crit_mult en cas de coup critique.
 func hit_damage() -> float:
 	var d := damage * damage_mult
-	return d * 2.0 if crit_chance > 0.0 and randf() < crit_chance else d
+	return d * crit_mult if crit_chance > 0.0 and randf() < crit_chance else d
 
 
 ## Armes magiques : tirées depuis le bout du bâton.
@@ -361,9 +394,11 @@ func _manual_tick() -> void:
 	var first := dir
 	if target:
 		first = (target.global_position + Vector3.UP * 0.7 - _origin()).normalized()
+	var dirs := PackedVector3Array()
 	for i in projectile_count:
 		var side := 1.0 if i % 2 == 1 else -1.0
-		_fire(first.rotated(Vector3.UP, side * deg_to_rad(12.0) * ceilf(i / 2.0)))
+		dirs.append(first.rotated(Vector3.UP, side * deg_to_rad(12.0) * ceilf(i / 2.0)))
+	fire_volley(dirs)
 
 
 ## Aide à la visée : l'ennemi le mieux placé dans un cône de 35° devant la caméra.
