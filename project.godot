@@ -16,6 +16,7 @@ InputSetup="*res://scripts/autoload/input_setup.gd"
 GameData="*res://scripts/autoload/game_data.gd"
 Sound="*res://scripts/autoload/sound.gd"
 Net="*res://scripts/autoload/net.gd"
+PerfOverlay="*res://scripts/autoload/perf_overlay.gd"
 
 [display]
 

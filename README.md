@@ -69,8 +69,9 @@ Pour ouvrir le projet dans l'**éditeur** Godot (et y lancer le jeu avec **F5**)
 | Pause (reprendre, paramètres, retour au menu) | Échap |
 | Paramètres : graphismes, attaque auto / manuelle, volumes, sensibilité de la souris, touches | bouton « Paramètres » de l'écran titre ou du menu pause |
 | Choisir une amélioration | Clic sur la carte uniquement (T pour relancer) |
+| Indicateur de performances (i/s, temps d'image, rendu, mémoire) : afficher / masquer | 3 (partout, gardé dans la sauvegarde) |
 
-Toutes les touches ci-dessus (sauf Échap et R après une défaite) se changent dans
+Toutes les touches ci-dessus (sauf Échap, 3 et R après une défaite) se changent dans
 **Paramètres → Touches** : deux touches ou boutons de souris par action, une touche ne
 sert qu'à une action (la reprendre l'enlève de l'autre), « Par défaut » remet tout comme
 au départ. Les réglages sont gardés dans la sauvegarde (`scripts/settings_menu.gd`,
