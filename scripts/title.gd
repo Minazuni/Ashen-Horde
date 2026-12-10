@@ -32,6 +32,7 @@ var _class_view: Control
 var _challenge_view: Control
 var _codex_view: Control
 var _mp_view: Control
+var _tavern_view: Control
 var _inspect_box: VBoxContainer
 var _inspected := ""
 var _footer_box: VBoxContainer
@@ -40,6 +41,8 @@ var _class_group := ButtonGroup.new()
 var _locked_class := ""
 var _pins := {}
 var _class_hint: Label
+var _tavern_balance: Label
+var _tavern_total: Label
 
 @onready var _camera: Camera3D = $Camera3D
 @onready var _knight: Node3D = $Knight
@@ -55,6 +58,7 @@ func _ready() -> void:
 	_class_view = _build_class_view()
 	_challenge_view = _build_challenge_view()
 	_codex_view = _build_codex_view()
+	_tavern_view = _build_tavern_view()
 	_mp_view = _build_mp_view()
 	_settings = SettingsMenu.new()
 	_ui.add_child(_settings)
@@ -104,7 +108,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _show(view: Control) -> void:
-	for v in [_main_view, _class_view, _challenge_view, _codex_view, _mp_view]:
+	for v in [_main_view, _class_view, _challenge_view, _codex_view, _tavern_view, _mp_view]:
 		v.visible = v == view
 	if view == _class_view:
 		# Ouvre sur la dernière classe jouée (et met son bouton en focus).
@@ -115,6 +119,8 @@ func _show(view: Control) -> void:
 		return
 	if view == _mp_view:
 		_refresh_mp()
+	if view == _tavern_view:
+		_refresh_tavern()
 	var first := _first_button(view)
 	if first:
 		first.grab_focus()
@@ -250,6 +256,9 @@ func _build_main_view() -> Control:
 	var challenges := UI.menu_item("Défis")
 	challenges.pressed.connect(func(): _show(_challenge_view))
 	menu.add_child(challenges)
+	var tavern := UI.menu_item("Taverne")
+	tavern.pressed.connect(func(): _show(_tavern_view))
+	menu.add_child(tavern)
 	var codex := UI.menu_item("Bénédictions")
 	codex.pressed.connect(func(): _show(_codex_view))
 	menu.add_child(codex)
@@ -696,6 +705,83 @@ func _build_challenge_view() -> Control:
 	return root
 
 
+# ---------- taverne ----------
+
+## La Taverne : dépenser les Cendres. Les trois échoppes seront actives plus tard.
+func _build_tavern_view() -> Control:
+	var root := _full_rect()
+	var center := CenterContainer.new()
+	root.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.panel_style(0.9))
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	panel.add_child(box)
+
+	var title := UI.label("LA TAVERNE", 32, UI.GOLD)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+
+	_tavern_balance = UI.label("", 28, UI.GOLD)
+	_tavern_balance.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_tavern_balance)
+
+	_tavern_total = UI.label("", 16, UI.BONE_DIM)
+	_tavern_total.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_tavern_total)
+
+	var intro := UI.label("Chaque partie rapporte des Cendres, même une mort précoce. Dépense-les ici.", 15, UI.BONE_DIM)
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intro.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(intro)
+
+	var cards_box := VBoxContainer.new()
+	cards_box.add_theme_constant_override("separation", 10)
+	box.add_child(cards_box)
+
+	var card_data := [
+		{"name": "Reliquary", "title": "Reliquaire des bénédictions", "desc": "Renforcer tes bénédictions préférées"},
+		{"name": "Contracts", "title": "Tableau des contrats", "desc": "Trois quêtes tournantes"},
+		{"name": "Forge", "title": "Forge", "desc": "Objets et affixes"},
+	]
+	for data in card_data:
+		var card := PanelContainer.new()
+		card.name = data.name
+		card.add_theme_stylebox_override("panel", UI.box_style(Color(0.06, 0.055, 0.05, 0.8), Color(0.2, 0.19, 0.18)))
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var card_box := VBoxContainer.new()
+		card_box.add_theme_constant_override("separation", 4)
+		card.add_child(card_box)
+		var card_title := UI.label(data.title, 20, UI.BONE_DIM)
+		card_box.add_child(card_title)
+		var card_desc := UI.label(data.desc, 14, UI.BONE_DIM)
+		card_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		card_box.add_child(card_desc)
+		var soon := UI.label("Bientôt", 12, UI.LOCKED)
+		soon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		card_box.add_child(soon)
+		cards_box.add_child(card)
+
+	var back := UI.button("Retour", Vector2(200, 44))
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	back.pressed.connect(func(): _show(_main_view))
+	box.add_child(back)
+
+	_refresh_tavern()
+	return root
+
+
+## Met à jour le solde affiché (appelé à chaque ouverture de la Taverne).
+func _refresh_tavern() -> void:
+	if _tavern_balance == null:
+		return
+	_tavern_balance.text = "%d Cendres" % int(GameData.data.get("ashes", 0))
+	_tavern_total.text = "Gagnées en tout : %d" % int(GameData.data.get("ashes_total", 0))
+
+
 # ---------- test automatique ----------
 
 func _run_smoke_test() -> void:
@@ -722,6 +808,10 @@ func _run_smoke_test() -> void:
 	_show(_challenge_view)
 	await get_tree().create_timer(0.5).timeout
 	_save_screenshot("smoke_challenges.png")
+	_show(_tavern_view)
+	await get_tree().create_timer(0.4).timeout
+	_save_screenshot("smoke_tavern.png")
+	print("SMOKE tavern ashes=%d" % int(GameData.data.get("ashes", 0)))
 	_show(_mp_view)
 	await get_tree().create_timer(0.3).timeout
 	_save_screenshot("smoke_multi.png")

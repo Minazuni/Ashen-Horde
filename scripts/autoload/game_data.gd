@@ -9,6 +9,14 @@ const SAVE_VERSION := 1
 ## Version lisible du jeu (affichée en cas de refus réseau). À changer à chaque mise à
 ## jour publiée qui touche au contenu ou au réseau (voir aussi Net.NET_VERSION).
 const GAME_VERSION := "0.6.0"
+
+## Cendres : monnaie persistante gagnée après chaque partie.
+const ASH_PER_KILLS := 20          # 1 Cendre par tranche de 20 ennemis abattus.
+const ASH_PER_ZONE := 15           # Par zone atteinte au-delà de la première.
+const ASH_PER_BOSS := 40           # Par gardien vaincu (déjà connu).
+const ASH_FIRST_BOSS := 80         # À la place de 40 la première fois qu'on vainc CE gardien.
+const ASH_PER_MINUTE := 6          # Par minute entière survécue.
+
 const Equipment := preload("res://scripts/equipment.gd")
 
 ## Classes jouables. `challenge` : id du défi qui la débloque ("" = dès le départ).
@@ -106,8 +114,11 @@ const CHALLENGES := [
 
 var data := {"save_version": SAVE_VERSION, "completed": [], "total_kills": 0, "best_time": 0.0, "best_level": 1, "best_zone": 1,
 	"best_combo": 0, "total_bosses": 0, "runs": 0, "graphics": 3,
-	"equipment": "flask", "skill_choice": {}, "music_volume": 0.7, "sfx_volume": 0.8}
+	"equipment": "flask", "skill_choice": {}, "music_volume": 0.7, "sfx_volume": 0.8,
+	"ashes": 0, "ashes_total": 0, "bosses_seen": []}
 var selected_class := "knight"
+## Gain de Cendres de la dernière partie terminée (lu par l'écran de mort).
+var last_ash_gain := {}
 
 const Maps := preload("res://scripts/maps.gd")
 ## Ordre des cartes de la partie en cours (indices de Maps.MAPS), tiré au sort.
@@ -265,9 +276,77 @@ func check_challenges(run := {}) -> Array:
 	return newly
 
 
+## Calcule le gain de Cendres d'une partie, sans rien modifier.
+## `run` peut contenir "boss_names" (noms des gardiens vaincus) ; sinon on utilise
+## run.bosses. `run.ash_mult` (multiplicateur) est appliqué au total, arrondi inférieur.
+func ash_gain(run: Dictionary) -> Dictionary:
+	var lines: Array = []
+	var total := 0
+
+	# Ennemis abattus : 1 Cendre par tranche de ASH_PER_KILLS.
+	var kills := int(run.get("kills", 0))
+	var kills_ash := int(kills / ASH_PER_KILLS)
+	if kills_ash > 0:
+		total += kills_ash
+		lines.append(["%d abattus" % kills, kills_ash])
+
+	# Zones au-delà de la première.
+	var zone := int(run.get("zone", 1))
+	var zone_ash := maxi(zone - 1, 0) * ASH_PER_ZONE
+	if zone_ash > 0:
+		total += zone_ash
+		lines.append(["zone %d" % zone, zone_ash])
+
+	# Gardiens vaincus. Boss_names donne le détail ; sinon run.bosses (tous déjà connus).
+	var boss_ash := 0
+	var boss_count := 0
+	if run.has("boss_names"):
+		var boss_names: Array = run["boss_names"]
+		var seen_in_run := {}
+		for boss_name in boss_names:
+			if not boss_name is String:
+				continue
+			if not seen_in_run.has(boss_name) and not data.bosses_seen.has(boss_name):
+				boss_ash += ASH_FIRST_BOSS
+				seen_in_run[boss_name] = true
+			else:
+				boss_ash += ASH_PER_BOSS
+		boss_count = boss_names.size()
+	else:
+		var bosses := int(run.get("bosses", 0))
+		boss_ash = bosses * ASH_PER_BOSS
+		boss_count = bosses
+	if boss_ash > 0:
+		total += boss_ash
+		lines.append(["gardien" if boss_count <= 1 else "gardiens", boss_ash])
+
+	# Temps survécu, par minute entière.
+	var time := float(run.get("time", 0.0))
+	var minutes := int(time / 60.0)
+	var time_ash := minutes * ASH_PER_MINUTE
+	if time_ash > 0:
+		total += time_ash
+		lines.append(["%d min" % minutes, time_ash])
+
+	# Multiplicateur (prévu pour les Braises plus tard).
+	var mult := float(run.get("ash_mult", 1.0))
+	var final_total := int(floor(total * mult))
+	return {"total": final_total, "lines": lines}
+
+
 ## Enregistre une partie terminée et renvoie les défis accomplis à cette occasion.
 func end_run(run: Dictionary) -> Array:
 	var newly := check_challenges(run)
+	# Gain de Cendres calculé avant toute mise à jour (bosses_seen encore intact).
+	var gain := ash_gain(run)
+	data.ashes += gain.total
+	data.ashes_total += gain.total
+	if run.has("boss_names"):
+		for boss_name in run["boss_names"]:
+			if boss_name is String and not data.bosses_seen.has(boss_name):
+				data.bosses_seen.append(boss_name)
+	last_ash_gain = gain
+
 	data.runs += 1
 	data.total_kills += int(run.get("kills", 0))
 	data.best_time = maxf(data.best_time, run.get("time", 0.0))
@@ -279,6 +358,17 @@ func end_run(run: Dictionary) -> Array:
 	newly.append_array(check_challenges())
 	save_data()
 	return newly
+
+
+## Retire des Cendres si le solde suffit. Sauvegarde et renvoie true, sinon false.
+func spend_ashes(amount: int) -> bool:
+	if amount <= 0:
+		return true
+	if int(data.get("ashes", 0)) < amount:
+		return false
+	data.ashes = int(data.get("ashes", 0)) - amount
+	save_data()
+	return true
 
 
 func format_progress(ch: Dictionary, value: float) -> String:
