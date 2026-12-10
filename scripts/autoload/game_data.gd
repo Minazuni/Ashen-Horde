@@ -3,6 +3,12 @@ extends Node
 ## Fichier : user://save.json (%APPDATA%\Godot\app_userdata\Ashen Horde\save.json).
 
 const SAVE_PATH := "user://save.json"
+## Version du format de la sauvegarde. À incrémenter quand une clé est renommée ou
+## change de sens, en ajoutant l'étape correspondante dans `_migrate`.
+const SAVE_VERSION := 1
+## Version lisible du jeu (affichée en cas de refus réseau). À changer à chaque mise à
+## jour publiée qui touche au contenu ou au réseau (voir aussi Net.NET_VERSION).
+const GAME_VERSION := "0.6.0"
 const Equipment := preload("res://scripts/equipment.gd")
 
 ## Classes jouables. `challenge` : id du défi qui la débloque ("" = dès le départ).
@@ -98,7 +104,7 @@ const CHALLENGES := [
 	{"id": "combo_120", "name": "Moisson rouge", "desc": "Enchaîner un combo de 120", "kind": "combo", "target": 120, "item": "chains"},
 ]
 
-var data := {"completed": [], "total_kills": 0, "best_time": 0.0, "best_level": 1, "best_zone": 1,
+var data := {"save_version": SAVE_VERSION, "completed": [], "total_kills": 0, "best_time": 0.0, "best_level": 1, "best_zone": 1,
 	"best_combo": 0, "total_bosses": 0, "runs": 0, "graphics": 3,
 	"equipment": "flask", "skill_choice": {}, "music_volume": 0.7, "sfx_volume": 0.8}
 var selected_class := "knight"
@@ -132,17 +138,49 @@ func _ready() -> void:
 	load_data()
 
 
+## Vrai si la sauvegarde vient d'une version plus récente du jeu : on la lit, mais on
+## ne l'écrit jamais, pour ne pas abîmer une progression qu'on ne sait pas relire.
+var save_from_future := false
+var _future_warned := false
+
+
 func load_data() -> void:
 	_migrate_old_save()
 	if not FileAccess.file_exists(SAVE_PATH):
 		return
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
-	if parsed is Dictionary:
-		for key in parsed:
-			data[key] = parsed[key]
+	if not parsed is Dictionary:
+		return
+	# Absente = sauvegarde d'avant le numéro de version.
+	var from := int(parsed.get("save_version", 0))
+	for key in parsed:
+		data[key] = parsed[key]
+	if from > SAVE_VERSION:
+		save_from_future = true
+		push_warning("Sauvegarde en version %d, plus récente que le jeu (%d) : lecture seule." % [from, SAVE_VERSION])
+	elif from < SAVE_VERSION:
+		DirAccess.copy_absolute(ProjectSettings.globalize_path(SAVE_PATH),
+			ProjectSettings.globalize_path("user://save.v%d.bak" % from))
+		_migrate(data, from)
+		save_data()
+
+
+## Met à niveau une sauvegarde de la version `from` à SAVE_VERSION, une étape à la fois.
+## Chaque étape transforme `d` en place (renommer une clé, convertir une valeur…).
+func _migrate(d: Dictionary, from: int) -> void:
+	for v in range(from, SAVE_VERSION):
+		match v:
+			0:
+				pass  # 0 -> 1 : seul le numéro de version apparaît.
+	d.save_version = SAVE_VERSION
 
 
 func save_data() -> void:
+	if save_from_future:
+		if not _future_warned:
+			_future_warned = true
+			push_warning("Sauvegarde d'une version plus récente : rien n'est écrit.")
+		return
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file:
 		file.store_string(JSON.stringify(data, "\t"))
