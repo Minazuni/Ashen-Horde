@@ -2,6 +2,7 @@ extends Node3D
 const Terrain := preload("res://scripts/terrain.gd")
 const Braises := preload("res://scripts/braises.gd")
 const Pressure := preload("res://scripts/pressure.gd")
+const HordeSystem := preload("res://scripts/horde_system.gd")
 ## Fait apparaître des ennemis en cercle autour du joueur.
 ## Le rythme et la taille des vagues augmentent avec le temps ; la zone en cours
 ## multiplie la vie, la vitesse, les dégâts, le rythme et l'XP des ennemis.
@@ -159,6 +160,8 @@ const CROWD_NEIGHBOR_WEIGHT := 0.5
 const CROWD_MAX_PUSH := 2.0
 var _player: Node3D
 var pressure: Node
+## Système de horde (déplacement central) ; null si non initialisé.
+var horde: Node3D
 
 
 func _ready() -> void:
@@ -169,6 +172,9 @@ func _ready() -> void:
 	pressure.name = "Pressure"
 	pressure.spawner = self
 	add_child(pressure)
+	horde = HordeSystem.new()
+	horde.name = "Horde"
+	add_child(horde)
 
 
 ## Nombre d'ennemis à l'écran selon la qualité graphique (changeable en partie).
@@ -230,12 +236,15 @@ func _physics_process(delta: float) -> void:
 func _physics_step(delta: float) -> void:
 	if Net.is_client():
 		return  # l'hôte fait apparaître les ennemis
-	var pt := Prof.t()
-	_rebuild_grid()
-	Prof.add(&"spawner_grille", pt)
-	pt = Prof.t()
-	_update_cell_dirs()
-	Prof.add(&"spawner_cells", pt)
+	# La grille de masse est reconstruite par le horde_system si celui-ci a des ennemis.
+	var pt := 0
+	if not (horde and horde.has_active_enemies()):
+		pt = Prof.t()
+		_rebuild_grid()
+		Prof.add(&"spawner_grille", pt)
+		pt = Prof.t()
+		_update_cell_dirs()
+		Prof.add(&"spawner_cells", pt)
 	elapsed += delta
 	_status_timer -= delta
 	if _status_timer <= 0.0:
@@ -442,6 +451,10 @@ func _rebuild_grid() -> void:
 
 ## Poussée qui éloigne `enemy` de ses voisins à moins de `radius` mètres.
 func separation(enemy: Node3D, radius: float) -> Vector3:
+	if horde and horde.has_active_enemies():
+		var h := horde as HordeSystem
+		if h:
+			return h.separation_from_grid(enemy, radius)
 	var p := enemy.global_position
 	var c := Vector2i(floori(p.x / CELL), floori(p.z / CELL))
 	var push := Vector3.ZERO
@@ -466,6 +479,10 @@ func separation(enemy: Node3D, radius: float) -> Vector3:
 ## par le nombre d'ennemis et la proximité. Les coefficients donnent un ordre de
 ## grandeur comparable à l'ancienne somme sur 2 à 6 voisins, sans le coût quadratique.
 func crowd_push(enemy: Node3D, radius: float) -> Vector3:
+	if horde and horde.has_active_enemies():
+		var h := horde as HordeSystem
+		if h:
+			return h.crowd_push_from_mass(enemy, radius)
 	var p := enemy.global_position
 	var c := Vector2i(floori(p.x / CELL), floori(p.z / CELL))
 	var push := Vector3.ZERO
@@ -504,6 +521,10 @@ func crowd_push(enemy: Node3D, radius: float) -> Vector3:
 
 ## Direction partagée de la case vers le héros vivant le plus proche.
 func cell_dir(pos: Vector3) -> Vector3:
+	if horde and horde.has_active_enemies():
+		var h := horde as HordeSystem
+		if h:
+			return h.cell_dir_from_grid(pos)
 	var c := Vector2i(floori(pos.x / CELL), floori(pos.z / CELL))
 	if _cell_dirs.has(c):
 		return _cell_dirs[c]

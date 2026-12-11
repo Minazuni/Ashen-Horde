@@ -24,6 +24,8 @@ static var _seed := 1
 ## Cache des hauteurs : grille [HALF*2+1]^2 remplie paresseusement après configure().
 static var _cache: PackedFloat32Array = PackedFloat32Array()
 static var _cache_ready := false
+## Change à chaque remplissage : qui a copié le cache sait qu'il doit le relire.
+static var cache_version := 0
 
 
 static func configure(p: Dictionary, seed_value := 1) -> void:
@@ -78,7 +80,15 @@ static func _fill_cache() -> void:
 			var z: float = -HALF + iz
 			_cache[ix + iz * n] = height(x, z)
 	_cache_ready = true
+	cache_version += 1
 	Prof.add(&"terrain_cache", pt)
+
+
+## Données du cache pour lecture directe (interpolation inline sans appel de fonction).
+static func get_cache_data() -> PackedFloat32Array:
+	if not _cache_ready:
+		_fill_cache()
+	return _cache
 
 
 ## Hauteur interpolée depuis le cache (bilinéaire). Hors de la grille : retombe

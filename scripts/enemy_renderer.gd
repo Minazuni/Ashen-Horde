@@ -45,12 +45,21 @@ func register(enemy: Node3D) -> void:
 		_batches[key] = batch
 	batch.members.append(enemy)
 	enemy.set_meta("vat_batch", key)
+	enemy.vat_batch_index = batch.members.size() - 1
+	enemy.set_process(false)  # l'animation est avancée ici, une seule fois par image
 
 
 func unregister(enemy: Node3D) -> void:
 	var batch: Batch = _batches.get(enemy.get_meta("vat_batch", ""))
 	if batch:
-		batch.members.erase(enemy)
+		var idx: int = enemy.vat_batch_index
+		if idx >= 0 and idx < batch.members.size():
+			var last := batch.members.size() - 1
+			if idx != last:
+				batch.members[idx] = batch.members[last]
+				batch.members[idx].vat_batch_index = idx
+			batch.members.pop_back()
+			enemy.vat_batch_index = -1
 
 
 func _make_batch(variant: String, tint: Color) -> Batch:
@@ -132,7 +141,15 @@ func _process(_delta: float) -> void:
 	Prof.add(&"rendu_ennemis", prof_t)
 
 
-func _process_step(_delta: float) -> void:
+func _process_step(delta: float) -> void:
+	# Avance les animations GPU et l'éclat de tous les membres VAT ici.
+	var pt := Prof.t()
+	for b: Batch in _batches.values():
+		for e in b.members:
+			if is_instance_valid(e) and e._vat and e._anim:
+				e._anim.advance(delta)
+				e._flash_time -= delta
+	Prof.add(&"ennemis_anim", pt)
 	for b: Batch in _batches.values():
 		var n := b.members.size()
 		var mm := b.mmi.multimesh

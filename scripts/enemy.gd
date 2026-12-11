@@ -142,6 +142,10 @@ var puppet := false
 var net_pos := Vector3.ZERO
 var net_yaw := 0.0
 var _retarget_timer := 0.0
+## Index dans le tableau du horde_system (facilite le retrait O(1)).
+var horde_index := -1
+## Index dans le batch du rendu GPU (MultiMesh), pour retrait O(1).
+var vat_batch_index := -1
 
 
 func _ready() -> void:
@@ -153,6 +157,9 @@ func _ready() -> void:
 	_meshes = find_children("*", "MeshInstance3D", true, false)
 	if get_parent().has_method("separation"):
 		_spawner = get_parent()
+		if not puppet and not is_in_group("bosses") and get_script() == preload("res://scripts/enemy.gd") \
+				and _spawner.get("horde") != null:
+			_spawner.horde.register(self)
 	if _flash_mat == null:
 		_flash_mat = StandardMaterial3D.new()
 		_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -538,6 +545,7 @@ func use_skeleton_model() -> void:
 	_vat = false
 	if _renderer and is_instance_valid(_renderer):
 		_renderer.unregister(self)
+	set_process(true)  # réactive l'avance manuelle de l'animation squelette
 	_build_skeleton()
 	_meshes = find_children("*", "MeshInstance3D", true, false)
 
@@ -545,6 +553,8 @@ func use_skeleton_model() -> void:
 func _exit_tree() -> void:
 	if _vat and _renderer and is_instance_valid(_renderer):
 		_renderer.unregister(self)
+	if horde_index >= 0 and _spawner and _spawner.horde:
+		_spawner.horde.unregister(self)
 
 
 func _build_skeleton() -> void:
@@ -586,6 +596,8 @@ func _die() -> void:
 	remove_from_group("enemies")
 	collision_layer = 0
 	set_physics_process(false)
+	if horde_index >= 0 and _spawner and _spawner.horde:
+		_spawner.horde.unregister(self)
 	var crowded := get_tree().get_node_count_in_group("dying") >= MAX_DYING
 	if _anim == null or not _anim.has_animation("Death_C_Skeletons") or crowded:
 		queue_free()

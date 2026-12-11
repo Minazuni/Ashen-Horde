@@ -39,3 +39,4 @@ window/size/viewport_height=720
 [physics]
 
 common/physics_interpolation=true
+common/max_physics_steps_per_frame=3
