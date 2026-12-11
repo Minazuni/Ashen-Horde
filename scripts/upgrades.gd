@@ -13,6 +13,15 @@ const RARITIES := [
 ]
 const DIAMOND := {"id": "diamond", "name": "Diamant", "color": Color(0.55, 0.95, 1.0)}
 
+## Poids des raretés selon le penchant de rareté du Reliquaire (rang 0 à 3).
+## Chaque ligne : bronze, argent, or.
+const RARITY_BIAS := [
+	[60.0, 28.0, 12.0],
+	[57.0, 29.0, 14.0],
+	[54.0, 31.0, 15.0],
+	[52.0, 32.0, 16.0],
+]
+
 ## value : effet au rang Bronze. int = nombre entier (Argent arrondi en dessous).
 ## pct = pourcentage. desc : %s reçoit la valeur après multiplication.
 const LIST := [
@@ -83,11 +92,27 @@ static func diamond_chance(_level := 1) -> float:
 	return DIAMOND_CHANCE
 
 
+## Rang d'affinité d'un augment (0 à 3), lu depuis le Reliquaire.
+static func affinity(id: String) -> int:
+	return int(GameData.relic()["affinity"].get(id, 0))
+
+
+## Rang maximum d'un augment, en tenant compte de l'achat « Rang max +1 ».
+static func max_rank(id: String) -> int:
+	var u := base_def(id)
+	if u.is_empty():
+		return 0
+	return int(u.max) + (1 if id in GameData.relic()["max_bonus"] else 0)
+
+
 ## Propose `count` améliorations différentes, chacune avec sa rareté.
-static func pick(count: int, levels: Dictionary, level := 1) -> Array:
-	var available := LIST.filter(func(u): return levels.get(u.id, 0) < u.max)
+## `banished` : ids exclus pour la partie (Bannir).
+static func pick(count: int, levels: Dictionary, level := 1, banished: Array = []) -> Array:
+	var available := LIST.filter(func(u):
+		return levels.get(u.id, 0) < max_rank(u.id) and not (u.id in banished))
 	available.shuffle()
-	var diamonds := DIAMONDS.filter(func(d): return not levels.has(d.id))
+	var diamonds := DIAMONDS.filter(func(d):
+		return not levels.has(d.id) and GameData.is_diamond_unlocked(d.id) and not (d.id in banished))
 	diamonds.shuffle()
 	var result := []
 	for i in count:
@@ -98,28 +123,33 @@ static func pick(count: int, levels: Dictionary, level := 1) -> Array:
 	return result
 
 
-## Rareté tirée au hasard, avec les mêmes chances à tous les niveaux.
+## Rareté tirée au hasard, avec le penchant de rareté du Reliquaire.
 static func roll_rarity(_level := 1) -> Dictionary:
+	var bias_rank := mini(GameData.relic()["rarity"], RARITY_BIAS.size() - 1)
+	var weights: Array = RARITY_BIAS[bias_rank]
 	var total := 0.0
-	for r in RARITIES:
-		total += r.weight
+	for w in weights:
+		total += w
 	var roll := randf() * total
-	for r in RARITIES:
-		roll -= r.weight
+	for i in RARITIES.size():
+		roll -= weights[i]
 		if roll <= 0.0:
-			return r
-	return RARITIES[0]
+			return RARITIES[i]
+	return RARITIES[-1]
 
 
-## Construit une proposition : définition + rareté + valeur finale.
+## Construit une proposition : définition + rareté + valeur finale (affinité incluse).
 static func make(u: Dictionary, rarity: Dictionary) -> Dictionary:
 	var amount: float = u.value * rarity.mult
+	var affinity_rank := affinity(u.id)
+	if u.kind == "pct" or u.kind == "flat":
+		amount *= 1.0 + 0.1 * affinity_rank
 	if u.kind == "int":
 		amount = maxf(1.0, floorf(amount))
 	return {
 		"id": u.id, "name": u.name, "desc": u.desc % _format(amount, u.kind),
 		"amount": amount, "rarity": rarity.id, "rarity_name": rarity.name,
-		"color": rarity.color, "diamond": false,
+		"color": rarity.color, "diamond": false, "affinity": affinity_rank,
 	}
 
 

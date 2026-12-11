@@ -43,12 +43,19 @@ const STORM_INTERVAL := 1.5
 
 var _pending_levels := 0
 ## Relances des propositions de montée de niveau (amélioration Destin : +1).
-var rerolls := 3
+var rerolls := 0
+## Charges de Bannir achetées au Reliquaire (utilisées en partie).
+var banishes := 0
+## Ids des améliorations bannies pour la partie en cours.
+var _banished: Array = []
+## Options actuellement affichées dans le menu de montée de niveau (pour Bannir).
+var _current_options: Array = []
 var _challenge_timer := 0.0
 var _run_over := false
 var _smoke_test := false
 var _levelup_captured := false
 var _reroll_captured := false
+var _choose_captured := false
 
 @onready var _player: CharacterBody3D = $Player
 @onready var _weapon: Node3D = $Player/AutoWeapon
@@ -77,6 +84,9 @@ func _ready() -> void:
 	if forced != "":
 		GameData.selected_class = forced
 	_apply_class(GameData.get_class_data(GameData.selected_class))
+	# Relances et Bannir du Reliquaire.
+	rerolls = 3 + GameData.relic()["rerolls"]
+	banishes = GameData.relic()["banish"]
 	# Attaque manuelle (clic / maintien), sauf option « automatique » ou test automatique.
 	_weapon.manual = not GameData.data.get("auto_attack", false) and OS.get_cmdline_user_args().is_empty()
 	var hints: Array[String] = []
@@ -95,6 +105,7 @@ func _ready() -> void:
 	_player.died.connect(_on_player_died)
 	_player.revived.connect(_on_player_revived)
 	_hud.reroll_requested.connect(_on_reroll)
+	_hud.banish_requested.connect(_on_banish)
 	Sound.music("battle")
 	Sound.duck(false)
 	_player.xp_changed.connect(_hud.update_xp)
@@ -266,10 +277,11 @@ func _on_player_leveled_up(_level: int) -> void:
 
 
 func _offer_upgrades(with_sound := true) -> void:
-	var options := Upgrades.pick(3, upgrade_levels, _player.level)
+	var options := Upgrades.pick(3, upgrade_levels, _player.level, _banished)
 	options = options.map(func(o): return Upgrades.for_weapon(o, _weapon.style))
 	for o in options:
 		o.preview = Upgrades.preview(o, _player, _weapon, self)
+	_current_options = options
 	if options.is_empty():
 		# Tout est au maximum : un soin complet à la place.
 		_pending_levels = 0
@@ -280,7 +292,7 @@ func _offer_upgrades(with_sound := true) -> void:
 	if not Net.active:
 		get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_hud.show_level_up(_player.level - _pending_levels + 1, options, upgrade_levels, _on_upgrade_chosen, rerolls)
+	_hud.show_level_up(_player.level - _pending_levels + 1, options, upgrade_levels, _on_upgrade_chosen, rerolls, banishes)
 	if _smoke_test:
 		_smoke_pick_first()
 
@@ -291,6 +303,44 @@ func _on_reroll() -> void:
 		return
 	rerolls -= 1
 	_offer_upgrades(false)
+
+
+## Bannir : retire l'option choisie des propositions, conserve les deux autres,
+## et ajoute une nouvelle proposition à la place.
+func _on_banish(index: int) -> void:
+	if banishes <= 0 or index < 0 or index >= _current_options.size():
+		return
+	var banned_id: String = _current_options[index].id
+	_banished.append(banned_id)
+	banishes -= 1
+	# Conserver les options non bannies.
+	var kept := []
+	for i in _current_options.size():
+		if i != index:
+			kept.append(_current_options[i])
+	# Générer une nouvelle option en excluant les ids déjà affichés et les bannis.
+	var excluded := _banished.duplicate()
+	if not excluded.has(banned_id):
+		excluded.append(banned_id)
+	for o in kept:
+		if not excluded.has(o.id):
+			excluded.append(o.id)
+	var candidates := Upgrades.pick(1, upgrade_levels, _player.level, excluded)
+	var new_options := kept
+	if not candidates.is_empty():
+		var new_opt: Dictionary = candidates[0]
+		new_opt = Upgrades.for_weapon(new_opt, _weapon.style)
+		new_opt.preview = Upgrades.preview(new_opt, _player, _weapon, self)
+		new_options.append(new_opt)
+	_current_options = new_options
+	# Ré-ouvrir le menu du même niveau.
+	var level_display: int = _player.level - _pending_levels + 1
+	if not Net.active:
+		get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_hud.show_level_up(level_display, new_options, upgrade_levels, _on_upgrade_chosen, rerolls, banishes)
+	if _smoke_test:
+		_smoke_pick_first()
 
 
 func _on_upgrade_chosen(option: Dictionary) -> void:
@@ -355,6 +405,20 @@ func _smoke_pick_first() -> void:
 	if not _reroll_captured:
 		_reroll_captured = true
 		_save_screenshot("smoke_levelup_reroll.png")
+		# Bannir (charge donnée au test) : la première carte est remplacée, le menu
+		# se rouvre et rappelle cette fonction.
+		banishes = 1
+		var first_id: String = _current_options[0].id
+		_hud.show_level_up(_player.level - _pending_levels + 1, _current_options, upgrade_levels, _on_upgrade_chosen, rerolls, banishes)
+		await get_tree().create_timer(1.0).timeout
+		_hud._levelup.toggle_banish_mode()
+		_hud._choose(0)
+		print("SMOKE banish banished=%s left=%d options=%s ok=%s" % [_banished, banishes,
+			_current_options.map(func(o): return o.id), first_id in _banished and _current_options.all(func(o): return o.id != first_id)])
+		return
+	if not _choose_captured:
+		_choose_captured = true
+		_save_screenshot("smoke_levelup_banish.png")
 		_hud._choose(0)
 		await get_tree().create_timer(0.12).timeout
 		_save_screenshot("smoke_levelup_choose.png")

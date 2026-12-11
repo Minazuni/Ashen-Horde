@@ -4,6 +4,7 @@ extends Node3D
 
 const UI := preload("res://scripts/ui_style.gd")
 const SettingsMenu := preload("res://scripts/settings_menu.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
 var _settings: Control
 const GAME_SCENE := "res://scenes/main.tscn"
 const CharacterModel := preload("res://scripts/character_model.gd")
@@ -43,6 +44,10 @@ var _pins := {}
 var _class_hint: Label
 var _tavern_balance: Label
 var _tavern_total: Label
+var _relic_view: Control
+var _relic_scroll: ScrollContainer
+var _relic_content: VBoxContainer
+var _relic_balance: Label
 
 @onready var _camera: Camera3D = $Camera3D
 @onready var _knight: Node3D = $Knight
@@ -59,6 +64,7 @@ func _ready() -> void:
 	_challenge_view = _build_challenge_view()
 	_codex_view = _build_codex_view()
 	_tavern_view = _build_tavern_view()
+	_relic_view = _build_relic_view()
 	_mp_view = _build_mp_view()
 	_settings = SettingsMenu.new()
 	_ui.add_child(_settings)
@@ -108,7 +114,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _show(view: Control) -> void:
-	for v in [_main_view, _class_view, _challenge_view, _codex_view, _tavern_view, _mp_view]:
+	for v in [_main_view, _class_view, _challenge_view, _codex_view, _tavern_view, _relic_view, _mp_view]:
 		v.visible = v == view
 	if view == _class_view:
 		# Ouvre sur la dernière classe jouée (et met son bouton en focus).
@@ -121,6 +127,8 @@ func _show(view: Control) -> void:
 		_refresh_mp()
 	if view == _tavern_view:
 		_refresh_tavern()
+	if view == _relic_view:
+		_refresh_relic_content()
 	var first := _first_button(view)
 	if first:
 		first.grab_focus()
@@ -751,7 +759,12 @@ func _build_tavern_view() -> Control:
 		var card := PanelContainer.new()
 		card.name = data.name
 		card.add_theme_stylebox_override("panel", UI.box_style(Color(0.06, 0.055, 0.05, 0.8), Color(0.2, 0.19, 0.18)))
-		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if data.name == "Reliquary":
+			card.mouse_filter = Control.MOUSE_FILTER_STOP
+			card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			_pick_on_click(card, func(): _show(_relic_view))
+		else:
+			card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var card_box := VBoxContainer.new()
 		card_box.add_theme_constant_override("separation", 4)
 		card.add_child(card_box)
@@ -760,9 +773,10 @@ func _build_tavern_view() -> Control:
 		var card_desc := UI.label(data.desc, 14, UI.BONE_DIM)
 		card_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		card_box.add_child(card_desc)
-		var soon := UI.label("Bientôt", 12, UI.LOCKED)
-		soon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		card_box.add_child(soon)
+		if data.name != "Reliquary":
+			var soon := UI.label("Bientôt", 12, UI.LOCKED)
+			soon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			card_box.add_child(soon)
 		cards_box.add_child(card)
 
 	var back := UI.button("Retour", Vector2(200, 44))
@@ -780,6 +794,239 @@ func _refresh_tavern() -> void:
 		return
 	_tavern_balance.text = "%d Cendres" % int(GameData.data.get("ashes", 0))
 	_tavern_total.text = "Gagnées en tout : %d" % int(GameData.data.get("ashes_total", 0))
+
+
+# ---------- reliquaire ----------
+
+func _build_relic_view() -> Control:
+	var root := _full_rect()
+	var center := CenterContainer.new()
+	root.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.panel_style(0.9))
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	panel.add_child(box)
+
+	var title := UI.label("RELIQUAIRE", 32, UI.GOLD)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+
+	var balance_row := HBoxContainer.new()
+	balance_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(balance_row)
+	balance_row.add_child(UI.label("Cendres :", 18, UI.BONE_DIM))
+	_relic_balance = UI.label("", 26, UI.GOLD)
+	balance_row.add_child(_relic_balance)
+
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(700, 480)
+	box.add_child(scroll)
+	_relic_scroll = scroll
+
+	_relic_content = VBoxContainer.new()
+	_relic_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_relic_content.add_theme_constant_override("separation", 12)
+	scroll.add_child(_relic_content)
+
+	var back := UI.button("Retour", Vector2(200, 44))
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	back.pressed.connect(func(): _show(_tavern_view))
+	box.add_child(back)
+
+	_refresh_relic_content()
+	return root
+
+
+func _refresh_relic_content() -> void:
+	if _relic_content == null:
+		return
+	for child in _relic_content.get_children():
+		child.queue_free()
+	var ashes := int(GameData.data.get("ashes", 0))
+	if _relic_balance:
+		_relic_balance.text = "%d" % ashes
+
+	_relic_content.add_child(_section("Outils"))
+	_relic_content.add_child(_relic_tool_row("Relances de départ", int(GameData.relic()["rerolls"]), 2, GameData.reroll_cost(), func() -> bool: return GameData.buy_reroll()))
+	_relic_content.add_child(_relic_tool_row("Bannir", int(GameData.relic()["banish"]), 3, GameData.banish_cost(), func() -> bool: return GameData.buy_banish()))
+	_relic_content.add_child(_relic_tool_row("Penchant de rareté", int(GameData.relic()["rarity"]), 3, GameData.rarity_cost(), func() -> bool: return GameData.buy_rarity()))
+	var rank_rarity := mini(int(GameData.relic()["rarity"]), Upgrades.RARITY_BIAS.size() - 1)
+	var weights: Array = Upgrades.RARITY_BIAS[rank_rarity]
+	_relic_content.add_child(_wrapped("Bronze %d %% · Argent %d %% · Or %d %%" % [int(weights[0]), int(weights[1]), int(weights[2])], 13, UI.BONE_DIM))
+
+	_relic_content.add_child(_section("Diamants"))
+	for d in Upgrades.DIAMONDS:
+		_relic_content.add_child(_relic_diamond_card(d))
+
+	_relic_content.add_child(_section("Bénédictions"))
+	var by_category := {}
+	for u in Upgrades.LIST:
+		var cat: String = Upgrades.category(u.id)
+		if not by_category.has(cat):
+			by_category[cat] = []
+		by_category[cat].append(u)
+	var cat_order := ["weapon", "survival", "mobility", "utility", "skill"]
+	for cat in cat_order:
+		if by_category.has(cat):
+			var cat_def: Dictionary = Upgrades.CATEGORIES[cat]
+			_relic_content.add_child(_relic_subsection(cat_def.name))
+			for u in by_category[cat]:
+				_relic_content.add_child(_relic_augment_row(u))
+
+
+func _relic_refresh_keep_scroll() -> void:
+	if _relic_scroll:
+		var scroll_val := _relic_scroll.scroll_vertical
+		_refresh_relic_content()
+		_relic_scroll.call_deferred("set_scroll_vertical", scroll_val)
+	else:
+		_refresh_relic_content()
+
+
+func _relic_bronze_value(up: Dictionary, rank: int) -> float:
+	var amount: float = up.value * 1.0
+	if up.kind == "pct" or up.kind == "flat":
+		amount *= 1.0 + 0.1 * rank
+	if up.kind == "int":
+		amount = maxf(1.0, floorf(amount))
+	return amount
+
+
+func _fmt_relic_amount(amount: float, kind: String) -> String:
+	var text := ("%d" % roundi(amount)) if is_equal_approx(amount, roundf(amount)) else ("%.1f" % amount).replace(".", ",")
+	return text + " %" if kind == "pct" else text
+
+
+func _relic_affinity_dots(rank: int) -> String:
+	var dots := ""
+	for i in 3:
+		dots += "●" if i < rank else "○"
+	return dots
+
+
+func _relic_tool_row(title: String, rank: int, max_rank: int, cost: int, buy_func: Callable) -> Control:
+	var row := PanelContainer.new()
+	row.add_theme_stylebox_override("panel", UI.box_style(Color(0.07, 0.065, 0.06, 0.95), Color(0.25, 0.2, 0.14)))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	row.add_child(h)
+	var name_label := UI.label(title, 16, UI.BONE)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(name_label)
+	h.add_child(UI.label("%d/%d" % [rank, max_rank], 15, UI.BONE_DIM))
+	var b := UI.button("", Vector2(0, 36))
+	if cost < 0:
+		b.text = "Complet"
+		b.disabled = true
+	else:
+		b.text = "Acheter — %d" % cost
+		b.disabled = int(GameData.data.get("ashes", 0)) < cost
+		b.pressed.connect(func() -> void:
+			if buy_func.call():
+				Sound.play("click")
+				_relic_refresh_keep_scroll()
+		)
+	h.add_child(b)
+	return row
+
+
+func _relic_diamond_card(d: Dictionary) -> Control:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UI.box_style(Color(0.06, 0.055, 0.05, 0.95), Color(0.35, 0.28, 0.2)))
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	card.add_child(box)
+	var name_label := UI.label(d.name, 18, UI.GOLD)
+	box.add_child(name_label)
+	var desc := _wrapped(d.desc, 14, UI.BONE)
+	box.add_child(desc)
+	var id: String = d.id
+	if id in GameData.DIAMOND_START:
+		box.add_child(UI.label("Disponible", 14, UI.SOUL))
+	elif GameData.is_diamond_unlocked(id):
+		box.add_child(UI.label("Débloqué", 14, UI.GOLD))
+	else:
+		var cost := GameData.diamond_cost(id)
+		if cost >= 0:
+			var btn := UI.button("Débloquer — %d" % cost, Vector2(0, 38))
+			btn.disabled = int(GameData.data.get("ashes", 0)) < cost
+			btn.pressed.connect(func() -> void:
+				if GameData.buy_diamond(id):
+					Sound.play("click")
+					_relic_refresh_keep_scroll()
+			)
+			box.add_child(btn)
+			var boss: String = GameData.DIAMOND_BOSS.get(id, "")
+			if boss != "":
+				box.add_child(UI.label("ou vaincre %s" % boss, 13, UI.BONE_DIM))
+		else:
+			box.add_child(UI.label("Débloqué", 14, UI.GOLD))
+	return card
+
+
+func _relic_augment_row(u: Dictionary) -> Control:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UI.box_style(Color(0.07, 0.065, 0.06, 0.95), Color(0.25, 0.2, 0.14)))
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	card.add_child(box)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	box.add_child(head)
+	var name_label := UI.label(u.name, 16, UI.GOLD)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(name_label)
+	if u.kind != "int":
+		var rank := int(GameData.relic()["affinity"].get(u.id, 0))
+		head.add_child(UI.label(_relic_affinity_dots(rank), 14, UI.BONE_DIM))
+		var current_val := _relic_bronze_value(u, rank)
+		var next_val := _relic_bronze_value(u, rank + 1)
+		var text := "Bronze %s → %s" % [_fmt_relic_amount(current_val, u.kind), _fmt_relic_amount(next_val, u.kind)]
+		head.add_child(UI.label(text, 13, UI.BONE_DIM))
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 8)
+	box.add_child(buttons)
+	var affinity_cost := GameData.affinity_cost(u.id)
+	if affinity_cost >= 0:
+		var aff_btn := UI.button("Affinité — %d" % affinity_cost, Vector2(0, 32))
+		aff_btn.disabled = int(GameData.data.get("ashes", 0)) < affinity_cost
+		aff_btn.pressed.connect(func() -> void:
+			if GameData.buy_affinity(u.id):
+				Sound.play("click")
+				_relic_refresh_keep_scroll()
+		)
+		buttons.add_child(aff_btn)
+	var max_cost := GameData.max_cost(u.id)
+	if max_cost >= 0:
+		var base_max := int(u.max)
+		var max_btn := UI.button("Rang max %d → %d — %d" % [base_max, base_max + 1, max_cost], Vector2(0, 32))
+		max_btn.disabled = int(GameData.data.get("ashes", 0)) < max_cost
+		max_btn.pressed.connect(func() -> void:
+			if GameData.buy_max(u.id):
+				Sound.play("click")
+				_relic_refresh_keep_scroll()
+		)
+		buttons.add_child(max_btn)
+	else:
+		buttons.add_child(UI.label("Rang max +1 acquis", 13, UI.GOLD))
+	return card
+
+
+func _relic_subsection(text: String) -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 2)
+	box.add_child(UI.label(text.to_upper(), 15, UI.BRONZE))
+	var line := ColorRect.new()
+	line.color = Color(UI.BRONZE, 0.7)
+	line.custom_minimum_size = Vector2(0, 1)
+	box.add_child(line)
+	return box
 
 
 # ---------- test automatique ----------
@@ -812,6 +1059,10 @@ func _run_smoke_test() -> void:
 	await get_tree().create_timer(0.4).timeout
 	_save_screenshot("smoke_tavern.png")
 	print("SMOKE tavern ashes=%d" % int(GameData.data.get("ashes", 0)))
+	_show(_relic_view)
+	await get_tree().create_timer(0.5).timeout
+	_save_screenshot("smoke_relic.png")
+	_show(_tavern_view)
 	_show(_mp_view)
 	await get_tree().create_timer(0.3).timeout
 	_save_screenshot("smoke_multi.png")

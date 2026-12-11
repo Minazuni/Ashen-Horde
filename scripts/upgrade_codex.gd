@@ -108,7 +108,8 @@ func _rarity_legend() -> Control:
 
 
 func _upgrade_card(u: Dictionary, rank: int, weapon_style: String, in_run: bool) -> Control:
-	var maxed: bool = rank >= u.max
+	var max_r: int = Upgrades.max_rank(u.id)
+	var maxed: bool = rank >= max_r
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.add_theme_stylebox_override("panel", UI.box_style(Color(0.08, 0.07, 0.06, 0.95),
@@ -124,9 +125,9 @@ func _upgrade_card(u: Dictionary, rank: int, weapon_style: String, in_run: bool)
 	var name_label := UI.label(bronze.name, 17, UI.GOLD)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(name_label)
-	var rank_text := "rang max %d" % u.max
+	var rank_text := "rang max %d" % max_r
 	if in_run:
-		rank_text = ("rang %d / %d" % [rank, u.max]) + ("  ·  complet" if maxed else "")
+		rank_text = ("rang %d / %d" % [rank, max_r]) + ("  ·  complet" if maxed else "")
 	head.add_child(UI.label(rank_text, 13, UI.GOLD if rank > 0 else UI.BONE_DIM))
 	var desc := UI.label(bronze.desc, 14, UI.BONE)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
