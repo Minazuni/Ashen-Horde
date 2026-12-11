@@ -105,6 +105,8 @@ func _add_remote(id: int) -> Node3D:
 	r.peer_id = id
 	r.player_name = info.get("name", "Joueur")
 	r.class_id = info.get("class", "knight")
+	r.skin_index = int(info.get("skin", -1))
+	r.class_title = str(info.get("title", ""))
 	r.position = Vector3(0, -50, 0)
 	main.add_child(r)
 	remotes[id] = r

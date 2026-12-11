@@ -9,6 +9,7 @@ const Contracts := preload("res://scripts/contracts.gd")
 const Braises := preload("res://scripts/braises.gd")
 const Gear := preload("res://scripts/gear.gd")
 const Mythics := preload("res://scripts/mythics.gd")
+const Mastery := preload("res://scripts/mastery.gd")
 var _settings: Control
 const GAME_SCENE := "res://scenes/main.tscn"
 const CharacterModel := preload("res://scripts/character_model.gd")
@@ -612,6 +613,48 @@ func _inspect(class_id: String) -> void:
 				for j in items.size():
 					var other: Dictionary = GameData.Equipment.ITEMS[j]
 					_style_choice(items[j], j == index, not GameData.is_item_unlocked(other.id)))
+
+	# Maîtrise de la classe.
+	_inspect_box.add_child(_section("Maîtrise"))
+	var tier := GameData.mastery_tier(class_id)
+	var xp := GameData.mastery_xp(class_id)
+	var next_xp: int = Mastery.next_threshold(tier)
+	var progress_text := "Palier %d / 5 · %d / %d Cendres" % [tier, xp, next_xp if next_xp > 0 else 0]
+	if next_xp <= 0:
+		progress_text = "Palier %d / 5 · %d Cendres · maximum" % [tier, xp]
+	_inspect_box.add_child(_wrapped(progress_text, 14, UI.BONE))
+	var mastery_bar := UI.progress_bar(xp, next_xp if next_xp > 0 else maxi(xp, 1), UI.GOLD)
+	mastery_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mastery_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_inspect_box.add_child(mastery_bar)
+	_inspect_box.add_child(_wrapped(Mastery.rewards_text(class_id, tier), 13, UI.BONE_DIM))
+	# Choix de skin.
+	var skin_row := HBoxContainer.new()
+	skin_row.add_theme_constant_override("separation", 8)
+	_inspect_box.add_child(skin_row)
+	var base_btn := UI.button("Base", Vector2(0, 32))
+	base_btn.pressed.connect(func() -> void:
+		GameData.set_skin(class_id, -1)
+		_inspected = ""
+		_inspect(class_id))
+	skin_row.add_child(base_btn)
+	var skin_data: Dictionary = GameData.data.get("skin", {})
+	var current_skin: int = int(skin_data.get(class_id, -1))
+	var skins: Array = Mastery.SKINS.get(class_id, [])
+	for si in skins.size():
+		var skin_name: String = skins[si].get("name", "")
+		var skin_btn := UI.button(skin_name, Vector2(0, 32))
+		var required_tier := 1 if si == 0 else 3
+		var skin_unlocked := tier >= required_tier
+		skin_btn.disabled = not skin_unlocked
+		if current_skin == si:
+			skin_btn.add_theme_font_size_override("font_size", 18)
+			skin_btn.add_theme_color_override("font_color", UI.GOLD)
+		skin_btn.pressed.connect(func() -> void:
+			GameData.set_skin(class_id, si)
+			_inspected = ""
+			_inspect(class_id))
+		skin_row.add_child(skin_btn)
 
 	# Objets portés : une pièce par famille.
 	_inspect_box.add_child(_section("Objets portés"))

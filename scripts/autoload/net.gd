@@ -19,7 +19,7 @@ signal disconnected(reason: String)
 ## Version du protocole réseau. À incrémenter dès qu'une RPC, le format d'un snapshot ou
 ## une table de contenu partagée (classes, améliorations, ennemis, cartes, événements…)
 ## change : l'hôte refuse les joueurs d'une autre version.
-const NET_VERSION := 5
+const NET_VERSION := 6
 const DEFAULT_PORT := 24680
 const MAX_PLAYERS := 6
 const GAME_SCENE := "res://scenes/main.tscn"
@@ -187,8 +187,11 @@ func start_game() -> void:
 
 
 func _my_info() -> Dictionary:
+	var skin_data: Dictionary = GameData.data.get("skin", {})
 	return {"name": player_name(), "class": GameData.selected_class,
 		"corruption": GameData.corruption_level(),
+		"skin": int(skin_data.get(GameData.selected_class, -1)),
+		"title": GameData.class_title(GameData.selected_class).left(16),
 		"version": NET_VERSION, "game": GameData.GAME_VERSION}
 
 
@@ -246,7 +249,9 @@ func _register(info: Dictionary) -> void:
 		_refused.rpc_id(id, "Le salon est plein (%d joueurs)." % MAX_PLAYERS)
 		return
 	players[id] = {"name": str(info.get("name", "Joueur")).left(16), "class": str(info.get("class", "knight")),
-		"corruption": clampi(int(info.get("corruption", 0)), 0, 2)}
+		"corruption": clampi(int(info.get("corruption", 0)), 0, 2),
+		"skin": clampi(int(info.get("skin", -1)), -1, 1),
+		"title": str(info.get("title", "")).left(16)}
 	_sync_lobby.rpc(players)
 	lobby_changed.emit()
 

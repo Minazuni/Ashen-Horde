@@ -265,10 +265,13 @@ static func xp_needed_for(lvl: int) -> int:
 
 ## Couleurs de la classe : armure, cape, braise (orbe, visière, projectiles).
 func apply_class(c: Dictionary) -> void:
-	var ember: Color = c.ember
+	var skin: Dictionary = GameData.skin_for(c.id)
+	var tint: Color = skin.get("tint", c.get("model_tint", Color.WHITE))
+	var rim: Color = skin.get("rim", c.get("rim", Color(0, 0, 0, 0)))
+	var ember: Color = skin.get("ember", c.ember)
 	_model.setup(HERO_MODEL % c.get("model", "Knight"), MODEL_SCALE, "hero", {
-		"tint": c.get("model_tint", Color.WHITE), "metallic": c.get("metal", 0.15),
-		"rim": c.get("rim", Color(0, 0, 0, 0)),
+		"tint": tint, "metallic": c.get("metal", 0.15),
+		"rim": rim,
 	}, c.get("hide", []))
 	_model.play("Idle", 0.0)
 	# Plus d'orbe flottant : les magiciennes tirent du bout de leur bâton, les

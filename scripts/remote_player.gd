@@ -4,6 +4,7 @@ extends Node3D
 ## Ses tirs et coups d'épée sont rejoués ici pour l'image seulement : les dégâts,
 ## eux, passent par l'hôte.
 
+const Mastery := preload("res://scripts/mastery.gd")
 const CharacterModel := preload("res://scripts/character_model.gd")
 const AutoWeapon := preload("res://scripts/auto_weapon.gd")
 const PROJECTILE := preload("res://scenes/projectile.tscn")
@@ -26,6 +27,10 @@ static func revive_speed(helpers: int) -> float:
 var peer_id := 0
 var player_name := "Joueur"
 var class_id := "knight"
+## Index du skin choisi par l'allié (-1 = couleurs de base).
+var skin_index := -1
+## Titre affiché sous le nom (si palier 5 atteint).
+var class_title := ""
 var health := 100.0
 var max_health := 100.0
 var level := 1
@@ -54,12 +59,19 @@ func _ready() -> void:
 	add_to_group("heroes")
 	add_to_group("allies")
 	var c := GameData.get_class_data(class_id)
-	ember = c.ember
+	var skin: Dictionary = {}
+	if skin_index >= 0 and skin_index <= 1 and Mastery.SKINS.has(class_id):
+		var skins: Array = Mastery.SKINS[class_id]
+		if skin_index < skins.size():
+			skin = skins[skin_index]
+	var tint: Color = skin.get("tint", c.get("model_tint", Color.WHITE))
+	var rim: Color = skin.get("rim", c.get("rim", Color(0, 0, 0, 0)))
+	ember = skin.get("ember", c.ember) as Color
 	_model = CharacterModel.new()
 	add_child(_model)
 	_model.setup(HERO_MODEL % c.get("model", "Knight"), MODEL_SCALE, "hero", {
-		"tint": c.get("model_tint", Color.WHITE), "metallic": c.get("metal", 0.15),
-		"rim": c.get("rim", Color(0, 0, 0, 0)),
+		"tint": tint, "metallic": c.get("metal", 0.15),
+		"rim": rim,
 	}, c.get("hide", []))
 	_model.play("Idle", 0.0)
 
@@ -85,7 +97,10 @@ func _ready() -> void:
 	_light.position = Vector3(0, 2.0, 0)
 	add_child(_light)
 
-	_label = _tag(player_name, 46, ember.lerp(Color.WHITE, 0.45), 2.65)
+	var label_text := player_name
+	if class_title != "":
+		label_text += "\n" + class_title
+	_label = _tag(label_text, 46 if class_title == "" else 36, ember.lerp(Color.WHITE, 0.45), 2.65 if class_title == "" else 2.9)
 	_bar = _tag("", 30, Color(0.85, 0.25, 0.2), 2.35)
 	_build_arrow()
 	_build_beacon()

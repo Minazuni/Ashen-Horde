@@ -8,7 +8,7 @@ const SAVE_PATH := "user://save.json"
 signal window_mode_changed
 ## Version du format de la sauvegarde. À incrémenter quand une clé est renommée ou
 ## change de sens, en ajoutant l'étape correspondante dans `_migrate`.
-const SAVE_VERSION := 2
+const SAVE_VERSION := 3
 ## Version lisible du jeu (affichée en cas de refus réseau). À changer à chaque mise à
 ## jour publiée qui touche au contenu ou au réseau (voir aussi Net.NET_VERSION).
 const GAME_VERSION := "0.6.0"
@@ -26,6 +26,8 @@ const Contracts := preload("res://scripts/contracts.gd")
 const Braises := preload("res://scripts/braises.gd")
 const Gear := preload("res://scripts/gear.gd")
 const Mythics := preload("res://scripts/mythics.gd")
+const Mastery := preload("res://scripts/mastery.gd")
+const Legendaries := preload("res://scripts/legendaries.gd")
 
 ## Classes jouables. `challenge` : id du défi qui la débloque ("" = dès le départ).
 const CLASSES := [
@@ -159,7 +161,7 @@ var data := {"save_version": SAVE_VERSION, "completed": [], "total_kills": 0, "b
 	"best_combo": 0, "total_bosses": 0, "runs": 0, "graphics": 3,
 	"equipment": "flask", "skill_choice": {}, "music_volume": 0.7, "sfx_volume": 0.8,
 	"ashes": 0, "ashes_total": 0, "bosses_seen": [], "contracts": [], "braises": [], "contract_reject_day": "",
-	"gear": [], "gear_equipped": {}, "gear_next_uid": 1, "resources": {}, "fullscreen": false}
+	"gear": [], "gear_equipped": {}, "gear_next_uid": 1, "resources": {}, "mastery": {}, "skin": {}, "fullscreen": false}
 var selected_class := "knight"
 ## Braises actives pour la partie en cours (ids de Braises.LIST).
 var run_braises: Array = []
@@ -167,6 +169,8 @@ var run_braises: Array = []
 var run_corruption := 0
 ## Gain de Cendres de la dernière partie terminée (lu par l'écran de mort).
 var last_ash_gain := {}
+## Palier de maîtrise franchi à la fin de la dernière partie, 0 sinon.
+var last_mastery_up := 0
 ## Récompenses des contrats accomplis pendant la partie, pour l'écran de mort.
 var run_contract_gains: Array = []
 
@@ -264,6 +268,87 @@ func prepare_solo_run() -> void:
 	run_corruption = corruption_level()
 
 
+## XP de maîtrise cumulée pour une classe (Cendres gagnées avec elle).
+func mastery_xp(class_id: String) -> int:
+	var m: Dictionary = data.get("mastery", {})
+	return int(m.get(class_id, 0))
+
+
+## Palier de maîtrise atteint (0 à 5).
+func mastery_tier(class_id: String) -> int:
+	return Mastery.tier_for(mastery_xp(class_id))
+
+
+## Ajoute de l'XP de maîtrise. Renvoie le nouveau palier si un palier est franchi,
+## sinon 0. Au franchissement du palier 4, ajoute le légendaire de la classe.
+func add_mastery(class_id: String, amount: int) -> int:
+	var old_tier := mastery_tier(class_id)
+	var current := mastery_xp(class_id)
+	var m: Dictionary = data.get("mastery", {})
+	m[class_id] = current + amount
+	data["mastery"] = m
+	var new_tier := mastery_tier(class_id)
+	if new_tier > old_tier:
+		# Le légendaire de la classe n'est donné qu'une fois, en passant le palier 4.
+		if old_tier < 4 and new_tier >= 4:
+			var leg_id: String = Mastery.LEGENDARY.get(class_id, "")
+			if leg_id != "":
+				var leg_entry: Dictionary = {}
+				for entry in Legendaries.LIST:
+					if entry.id == leg_id:
+						leg_entry = entry
+						break
+				if not leg_entry.is_empty():
+					var piece := {
+						"uid": 0, "base": leg_id, "name": leg_entry.get("name", leg_id),
+						"rarity": "legendary", "slot": leg_entry.get("slot", ""), "level": 1, "reforged": -1,
+						"affixes": Gear.roll_legendary_affixes(str(leg_entry.get("slot", "")), 0),
+						"cls": leg_entry.get("cls", ""),
+					}
+					add_gear(piece)
+		save_data()
+		return new_tier
+	return 0
+
+
+## Skin choisi pour une classe, {} si index -1 ou palier insuffisant.
+func skin_for(class_id: String) -> Dictionary:
+	var skin_data: Dictionary = data.get("skin", {})
+	var skin_index := int(skin_data.get(class_id, -1))
+	if skin_index < 0 or skin_index > 1 or not Mastery.SKINS.has(class_id):
+		return {}
+	var skins: Array = Mastery.SKINS[class_id]
+	if skin_index >= skins.size():
+		return {}
+	var tier := mastery_tier(class_id)
+	if skin_index == 0 and tier < 1:
+		return {}
+	if skin_index == 1 and tier < 3:
+		return {}
+	return skins[skin_index]
+
+
+func set_skin(class_id: String, index: int) -> void:
+	index = clampi(index, -1, 1)
+	if index >= 0:
+		var tier := mastery_tier(class_id)
+		if index == 0 and tier < 1:
+			return
+		if index == 1 and tier < 3:
+			return
+	var skin_data: Dictionary = data.get("skin", {})
+	skin_data[class_id] = index
+	data["skin"] = skin_data
+	save_data()
+
+
+## Titre de la classe si palier 5 atteint, sinon "".
+func class_title(class_id: String) -> String:
+	if mastery_tier(class_id) >= 5:
+		return Mastery.TITLES[class_id]
+	return ""
+
+
 ## Carte de la zone `zone` (1, 2, 3…) dans l'ordre de la partie.
 func run_map(zone: int) -> Dictionary:
 	if map_order.size() != Maps.MAPS.size():
@@ -335,6 +420,12 @@ func _migrate(d: Dictionary, from: int) -> void:
 					d["gear_next_uid"] = 1
 				if not d.has("resources"):
 					d["resources"] = {}
+			2:
+				# 2 -> 3 : maîtrise de classe (XP par classe) et couleurs choisies.
+				if not d.has("mastery"):
+					d["mastery"] = {}
+				if not d.has("skin"):
+					d["skin"] = {}
 	d.save_version = SAVE_VERSION
 
 
@@ -927,6 +1018,7 @@ func end_run(run: Dictionary) -> Array:
 	data.ashes += gain.total - contract_rewards
 	data.ashes_total += gain.total - contract_rewards
 	last_ash_gain = gain
+	last_mastery_up = add_mastery(selected_class, int(gain.total))
 
 	# Gardiens vaincus pour la première fois : déblocage éventuel de diamants.
 	var new_diamonds: Array = []
@@ -964,6 +1056,8 @@ func end_run(run: Dictionary) -> Array:
 		last_ash_gain["resources"] = resource_gains
 	# Défis comptés sur les parties terminées (nombre de parties).
 	newly.append_array(check_challenges())
+	if last_mastery_up > 0:
+		last_ash_gain["mastery_up"] = last_mastery_up
 	save_data()
 	return newly
 

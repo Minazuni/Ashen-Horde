@@ -18,6 +18,7 @@ const EnemyRenderer := preload("res://scripts/enemy_renderer.gd")
 const Braises := preload("res://scripts/braises.gd")
 const Gear := preload("res://scripts/gear.gd")
 const Mythics := preload("res://scripts/mythics.gd")
+const Mastery := preload("res://scripts/mastery.gd")
 const Elements := preload("res://scripts/elements.gd")
 const Legendaries := preload("res://scripts/legendaries.gd")
 const GroundFire := preload("res://scripts/ground_fire.gd")
@@ -485,6 +486,8 @@ func show_game_over() -> void:
 		var reward := GameData.reward_text(ch)
 		if reward != "":
 			unlocked.append(reward)
+	if GameData.last_mastery_up > 0:
+		unlocked.append("Maîtrise de %s : palier %d atteint" % [GameData.get_class_data(GameData.selected_class).name, GameData.last_mastery_up])
 	var gain: Dictionary = GameData.last_ash_gain
 	_hud.show_game_over(elapsed, kills, _player.level, unlocked, _zones.zone, gain)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -1116,6 +1119,41 @@ func _smoke_test_zones() -> void:
 			mythic_recipes_ok = false
 	var mythic_ok: bool = mythic_piece_ok and mythic_bonus_ok and mythic_recipes_ok
 	print("SMOKE mythic ok=%s" % mythic_ok)
+	# Maîtrise : vérifie les paliers et le légendaire en mémoire, sans modifier la sauvegarde.
+	var saved_mastery: Dictionary = GameData.data.get("mastery", {}).duplicate(true)
+	var saved_skin: Dictionary = GameData.data.get("skin", {}).duplicate(true)
+	var m_saved_gear: Array = GameData.data.get("gear", []).duplicate(true)
+	var m_saved_gear_next_uid: int = int(GameData.data.get("gear_next_uid", 1))
+	var mastery_ok := true
+	mastery_ok = mastery_ok and Mastery.tier_for(0) == 0
+	mastery_ok = mastery_ok and Mastery.tier_for(300) == 1
+	mastery_ok = mastery_ok and Mastery.tier_for(9000) == 5
+	GameData.data["mastery"] = {}
+	var gained_tier := GameData.add_mastery("knight", 5000)
+	mastery_ok = mastery_ok and gained_tier >= 4
+	var has_legendary := false
+	for piece in GameData.gear_collection():
+		if piece.get("base", "") == "ember_blade":
+			has_legendary = true
+			break
+	mastery_ok = mastery_ok and has_legendary
+	GameData.data["mastery"] = {}
+	GameData.data["skin"] = {}
+	# Palier 0 : le skin du palier 3 est refusé.
+	GameData.set_skin("knight", 1)
+	mastery_ok = mastery_ok and GameData.skin_for("knight").is_empty()
+	var leg_before := has_legendary
+	GameData.add_mastery("knight", 9000)
+	GameData.set_skin("knight", 1)
+	var skin1 := GameData.skin_for("knight")
+	var skin_ok: bool = not skin1.is_empty() and skin1.get("tint", Color.WHITE) == Mastery.SKINS["knight"][1]["tint"]
+	var title_ok: bool = GameData.class_title("knight") != ""
+	mastery_ok = mastery_ok and skin_ok and title_ok
+	print("SMOKE mastery ok=%s (paliers %s, légendaire %s, skin %s, titre %s)" % [mastery_ok, gained_tier, leg_before, skin_ok, title_ok])
+	GameData.data["mastery"] = saved_mastery
+	GameData.data["skin"] = saved_skin
+	GameData.data["gear"] = m_saved_gear
+	GameData.data["gear_next_uid"] = m_saved_gear_next_uid
 	# Charge maximale : rythme d'apparition au plus haut pendant 8 s.
 	_player._invulnerable_time = 999.0
 	_spawner.elapsed = 900.0
