@@ -36,6 +36,10 @@ const HARD_CAP := 180
 ## ennemi vaut plus (vie gagnée avec le temps, XP, dégâts) : la partie reste aussi dure
 ## et on monte de niveau aussi vite, avec moins de monde à l'écran.
 const REFERENCE_CAP := 110
+## Apparitions par image physique, au plus (en nombre et en temps) : une vague de
+## 60 ennemis créés d'un coup faisait une saccade de 15 ms.
+const SPAWN_BUDGET := 3
+const SPAWN_BUDGET_MS := 1.5
 ## Vie gagnée avec le temps : +1 toutes les HP_STEP s, multipliée par
 ## (1 + temps / HP_ACCEL) : les ennemis deviennent de plus en plus coriaces.
 const HP_STEP := 45.0
@@ -50,6 +54,7 @@ var max_enemies: int:
 	set(v):
 		_cap = v
 		auto_cap = false
+		_trim_spawn_queue()
 ## REFERENCE_CAP / max_enemies (1 = aucune compensation).
 var density := 1.0
 ## Les ennemis plus loin que ça du joueur sont replacés autour de lui.
@@ -138,9 +143,20 @@ const KINDS := {
 var _timer := 0.2
 var _recycle_timer := 1.0
 var _status_timer := 0.0
+var _spawn_queue: Array[Dictionary] = []
 ## Grille (cases de CELL m) des ennemis, reconstruite à chaque image physique.
 var _grid := {}
 const CELL := 2.0
+## Par case : nombre d'ennemis (x) et sommes XZ (y,z), pour le calcul de masse.
+var _cell_stats: Dictionary = {}
+## Direction partagée de la case vers le héros le plus proche, une fois par tick.
+var _cell_dirs: Dictionary = {}
+## Portée des poussées entre cases voisines (1,5 case).
+const CROWD_NEIGHBOR_RANGE := CELL * 1.5
+const CROWD_OWN_WEIGHT := 0.9
+const CROWD_NEIGHBOR_WEIGHT := 0.5
+## Norme maximale de la poussée, en multiples du rayon d'espacement.
+const CROWD_MAX_PUSH := 2.0
 var _player: Node3D
 var pressure: Node
 
@@ -172,6 +188,7 @@ func _update_cap() -> void:
 		t = minf(t + CAP_LATE_GAIN * (rt - CAP_RAMP) / CAP_LATE_STEP, CAP_LATE_MAX)
 	var players := 1.0 + CAP_PER_PLAYER * (Net.player_count() - 1)
 	_cap = roundi(minf(ENEMY_CAPS[_quality] * t * players, HARD_CAP))
+	_trim_spawn_queue()
 
 
 ## Durée de la partie en secondes (horloge de main.gd ; `elapsed` est celle de la zone).
@@ -213,32 +230,49 @@ func _physics_process(delta: float) -> void:
 func _physics_step(delta: float) -> void:
 	if Net.is_client():
 		return  # l'hôte fait apparaître les ennemis
+	var pt := Prof.t()
 	_rebuild_grid()
+	Prof.add(&"spawner_grille", pt)
+	pt = Prof.t()
+	_update_cell_dirs()
+	Prof.add(&"spawner_cells", pt)
 	elapsed += delta
 	_status_timer -= delta
 	if _status_timer <= 0.0:
 		_status_timer = 0.25
+		pt = Prof.t()
 		_tick_statuses(0.25)
+		Prof.add(&"spawner_etats", pt)
 	_timer -= delta
 	_recycle_timer -= delta
 	if _recycle_timer <= 0.0 and is_instance_valid(_player):
 		_recycle_timer = 1.0
 		_update_cap()
+		pt = Prof.t()
 		_recycle_stragglers()
-	if _timer > 0.0 or not is_instance_valid(_player) or enemy_scene == null:
-		return
-	_timer = maxf(min_interval, base_interval - elapsed * 0.012) / (rate_mult * rate_scale * (1.0 + 2.0 * pressure.siege))
-	var count := 2 + int(elapsed / 20.0) + int(pressure.siege * 4.0)
-	for i in count:
-		if get_tree().get_node_count_in_group("enemies") >= max_enemies:
-			break
-		var angle := randf() * TAU
-		spawn_at(_spawn_center() + Vector3(cos(angle), 0.0, sin(angle)) * spawn_radius)
+		Prof.add(&"spawner_recyclage", pt)
+	if _timer <= 0.0 and is_instance_valid(_player) and enemy_scene != null:
+		_timer = maxf(min_interval, base_interval - elapsed * 0.012) / (rate_mult * rate_scale * (1.0 + 2.0 * pressure.siege))
+		var count := 2 + int(elapsed / 20.0) + int(pressure.siege * 4.0)
+		_trim_spawn_queue()
+		var max_add: int = max_enemies - get_tree().get_node_count_in_group("enemies") - _spawn_queue.size()
+		if max_add > 0:
+			for i in mini(count, max_add):
+				var angle := randf() * TAU
+				var pos: Vector3 = _spawn_center() + Vector3(cos(angle), 0.0, sin(angle)) * spawn_radius
+				_spawn_queue.append({"pos": pos, "kind": ""})
+
+	pt = Prof.t()
+	_process_spawn_queue()
+	Prof.add(&"spawner_file", pt)
 
 
 ## Fait apparaître un ennemi à cet endroit (ramené dans l'arène).
 func spawn_at(pos: Vector3, kind := "") -> Node3D:
+	var pt := Prof.t()
 	var enemy := enemy_scene.instantiate()
+	Prof.add(&"spawner_instanciation", pt)
+	pt = Prof.t()
 	enemy.set_meta("born", elapsed)
 	var bonus := hp_bonus()
 	var xp_k := apply_kind(enemy, kind if kind != "" else _roll_kind())
@@ -274,6 +308,7 @@ func spawn_at(pos: Vector3, kind := "") -> Node3D:
 		enemy_killed.emit(enemy.kind)
 		pressure.record_death(enemy))
 	enemy_spawned.emit(enemy)
+	Prof.add(&"spawner_ajout", pt)
 	return enemy
 
 
@@ -295,6 +330,33 @@ func _recycle_stragglers() -> void:
 			pos.y = Terrain.height(pos.x, pos.z) + 1.0
 			enemy.global_position = pos
 			enemy.reset_physics_interpolation()
+
+
+## Apparitions en attente : jamais plus que la place restante sous le plafond.
+func _trim_spawn_queue() -> void:
+	if _spawn_queue.is_empty() or not is_inside_tree():
+		return
+	var allowed: int = max_enemies - get_tree().get_node_count_in_group("enemies")
+	if allowed < 0:
+		allowed = 0
+	while _spawn_queue.size() > allowed:
+		_spawn_queue.pop_back()
+
+
+## Vagues étalées : au plus SPAWN_BUDGET ennemis et SPAWN_BUDGET_MS par image physique.
+func _process_spawn_queue() -> void:
+	if _spawn_queue.is_empty():
+		return
+	var start_usec := Time.get_ticks_usec()
+	var budget_usec := int(SPAWN_BUDGET_MS * 1000.0)
+	var spawned := 0
+	while not _spawn_queue.is_empty() and spawned < SPAWN_BUDGET:
+		var elapsed_usec := Time.get_ticks_usec() - start_usec
+		if elapsed_usec >= budget_usec:
+			break
+		var req: Dictionary = _spawn_queue.pop_front()
+		spawn_at(req.pos, req.kind)
+		spawned += 1
 
 
 func _tick_statuses(delta: float) -> void:
@@ -359,6 +421,7 @@ func _tick_statuses(delta: float) -> void:
 
 func _rebuild_grid() -> void:
 	_grid.clear()
+	_cell_stats.clear()
 	for enemy in get_children():
 		if enemy is Node3D and enemy.is_in_group("enemies"):
 			var p: Vector3 = enemy.global_position
@@ -367,6 +430,14 @@ func _rebuild_grid() -> void:
 				_grid[key].append(enemy)
 			else:
 				_grid[key] = [enemy]
+			if _cell_stats.has(key):
+				var stats: Vector3 = _cell_stats[key]
+				stats.x += 1.0
+				stats.y += p.x
+				stats.z += p.z
+				_cell_stats[key] = stats
+			else:
+				_cell_stats[key] = Vector3(1.0, p.x, p.z)
 
 
 ## Poussée qui éloigne `enemy` de ses voisins à moins de `radius` mètres.
@@ -388,6 +459,88 @@ func separation(enemy: Node3D, radius: float) -> Vector3:
 				if l < radius and l > 0.001:
 					push += d / l * (radius - l)
 	return push
+
+
+## Poussée de masse en O(1) : remplace `separation()` pour le déplacement standard.
+## La force vient du barycentre des cases (la sienne et les 8 voisines), pondérée
+## par le nombre d'ennemis et la proximité. Les coefficients donnent un ordre de
+## grandeur comparable à l'ancienne somme sur 2 à 6 voisins, sans le coût quadratique.
+func crowd_push(enemy: Node3D, radius: float) -> Vector3:
+	var p := enemy.global_position
+	var c := Vector2i(floori(p.x / CELL), floori(p.z / CELL))
+	var push := Vector3.ZERO
+	if _cell_stats.has(c):
+		var st: Vector3 = _cell_stats[c]
+		var count: float = st.x
+		if count > 1.0:
+			var centroid := Vector3(st.y / count, 0.0, st.z / count)
+			var to_enemy := p - centroid
+			to_enemy.y = 0.0
+			var dist := to_enemy.length()
+			if dist > 0.01:
+				var strength := radius * CROWD_OWN_WEIGHT * minf(count, 5.0) * clampf(1.0 - dist / CELL, 0.0, 1.0)
+				push += to_enemy / dist * strength
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			if dx == 0 and dz == 0:
+				continue
+			var key := c + Vector2i(dx, dz)
+			if not _cell_stats.has(key):
+				continue
+			var nst: Vector3 = _cell_stats[key]
+			var ncount: float = nst.x
+			var centroid := Vector3(nst.y / ncount, 0.0, nst.z / ncount)
+			var to_centroid := p - centroid
+			to_centroid.y = 0.0
+			var dist := to_centroid.length()
+			if dist < CROWD_NEIGHBOR_RANGE and dist > 0.01:
+				var strength := radius * CROWD_NEIGHBOR_WEIGHT * minf(ncount, 8.0) * clampf(1.0 - dist / CROWD_NEIGHBOR_RANGE, 0.0, 1.0)
+				push += to_centroid / dist * strength
+	var limit := radius * CROWD_MAX_PUSH
+	if push.length() > limit:
+		push = push.normalized() * limit
+	return push
+
+
+## Direction partagée de la case vers le héros vivant le plus proche.
+func cell_dir(pos: Vector3) -> Vector3:
+	var c := Vector2i(floori(pos.x / CELL), floori(pos.z / CELL))
+	if _cell_dirs.has(c):
+		return _cell_dirs[c]
+	return Vector3.ZERO
+
+
+func _update_cell_dirs() -> void:
+	_cell_dirs.clear()
+	var heroes: Array[Node3D] = []
+	if Net.active:
+		for h in get_tree().get_nodes_in_group("heroes"):
+			var hero := h as Node3D
+			if hero and not hero.get("is_dead"):
+				heroes.append(hero)
+	elif is_instance_valid(_player):
+		heroes.append(_player)
+	if heroes.is_empty():
+		return
+	for key: Vector2i in _cell_stats.keys():
+		var stats: Vector3 = _cell_stats[key]
+		var count: float = stats.x
+		if count <= 0.0:
+			continue
+		var center := Vector3(stats.y / count, 0.0, stats.z / count)
+		var best: Node3D = null
+		var best_d := INF
+		for hero in heroes:
+			var d: float = center.distance_squared_to(hero.global_position)
+			if d < best_d:
+				best_d = d
+				best = hero
+		if best:
+			var dir: Vector3 = best.global_position - center
+			dir.y = 0.0
+			if dir.length_squared() > 0.0001:
+				dir = dir.normalized()
+				_cell_dirs[key] = dir
 
 
 ## Type tiré au sort parmi les ennemis de la carte, selon leurs poids.

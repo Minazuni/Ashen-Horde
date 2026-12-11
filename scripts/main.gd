@@ -221,7 +221,8 @@ func _ready() -> void:
 		if "--mp-host" in OS.get_cmdline_user_args() or "--mp-join" in OS.get_cmdline_user_args():
 			_run_mp_test(net_game)
 	var args := OS.get_cmdline_user_args()
-	if "--late" in args or Bench.arg_value("mp-bench", "") != "" or "--mp-bench-join" in args:
+	if "--late" in args or Bench.arg_value("mp-bench", "") != "" or "--mp-bench-join" in args \
+			or Bench.arg_value("horde", "") != "":
 		var bench := Bench.new()
 		bench.name = "Bench"
 		bench.main = self

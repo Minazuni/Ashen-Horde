@@ -10,6 +10,10 @@ extends RefCounted
 
 const FLAT_RADIUS := 10.0
 const FLAT_BLEND := 18.0
+## Demi-côté de la grille de cache (m). Couvre l'arène et les montagnes proches.
+const HALF := 140
+## Pas de la grille de cache (m). 1 m suffit pour les collines douces du jeu.
+const CACHE_STEP := 1.0
 
 static var amp := 2.0
 static var freq := 0.025
@@ -17,6 +21,9 @@ static var ridge := 0.0
 static var dunes := 0.0
 static var _noise: FastNoiseLite
 static var _seed := 1
+## Cache des hauteurs : grille [HALF*2+1]^2 remplie paresseusement après configure().
+static var _cache: PackedFloat32Array = PackedFloat32Array()
+static var _cache_ready := false
 
 
 static func configure(p: Dictionary, seed_value := 1) -> void:
@@ -26,6 +33,7 @@ static func configure(p: Dictionary, seed_value := 1) -> void:
 	dunes = p.get("dunes", 0.0)
 	_seed = seed_value
 	_noise = null
+	_cache_ready = false
 
 
 static func _get_noise() -> FastNoiseLite:
@@ -40,7 +48,7 @@ static func _get_noise() -> FastNoiseLite:
 	return _noise
 
 
-## Hauteur du sol (m) au point (x, z).
+## Hauteur du sol (m) exacte, au point (x, z).
 static func height(x: float, z: float) -> float:
 	var n := _get_noise().get_noise_2d(x, z)
 	if ridge > 0.0:
@@ -58,9 +66,48 @@ static func height(x: float, z: float) -> float:
 	return h + m * m * 34.0
 
 
-## Position posée sur le sol (y = hauteur + `lift`).
+## Remplit le cache une fois par carte (~80 000 appels de bruit). Section dédiée
+## dans le profileur car ce pic unique vaut la peine d'être mesuré.
+static func _fill_cache() -> void:
+	var pt := Prof.t()
+	var n := HALF * 2 + 1
+	_cache.resize(n * n)
+	for iz in range(n):
+		for ix in range(n):
+			var x: float = -HALF + ix
+			var z: float = -HALF + iz
+			_cache[ix + iz * n] = height(x, z)
+	_cache_ready = true
+	Prof.add(&"terrain_cache", pt)
+
+
+## Hauteur interpolée depuis le cache (bilinéaire). Hors de la grille : retombe
+## sur `height` exact, le temps de quelques appels seulement.
+static func height_fast(x: float, z: float) -> float:
+	if not _cache_ready:
+		_fill_cache()
+	if x < -HALF or x > HALF or z < -HALF or z > HALF:
+		return height(x, z)
+	var fx: float = x + HALF
+	var fz: float = z + HALF
+	var n := HALF * 2 + 1
+	var ix := floori(fx)
+	var iz := floori(fz)
+	ix = clampi(ix, 0, n - 2)
+	iz = clampi(iz, 0, n - 2)
+	var tx: float = fx - ix
+	var tz: float = fz - iz
+	var index := ix + iz * n
+	var h00: float = _cache[index]
+	var h10: float = _cache[index + 1]
+	var h01: float = _cache[index + n]
+	var h11: float = _cache[index + n + 1]
+	return h00 + (h10 - h00) * tx + (h01 - h00) * tz + (h00 - h10 - h01 + h11) * tx * tz
+
+
+## Position posée sur le sol (y = hauteur interpolée + `lift`).
 static func on_ground(p: Vector3, lift := 0.0) -> Vector3:
-	return Vector3(p.x, height(p.x, p.z) + lift, p.z)
+	return Vector3(p.x, height_fast(p.x, p.z) + lift, p.z)
 
 
 ## Normale du sol (pour coucher un cercle au sol sur une pente).

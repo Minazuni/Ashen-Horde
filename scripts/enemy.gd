@@ -25,11 +25,24 @@ const VARIANTS := {
 }
 ## Corps qui s'effondrent en même temps, au plus (au-delà : disparition immédiate).
 const MAX_DYING := 12
+const MAX_DEATH_FX_PER_FRAME := 6
+const MAX_NEW_GEMS_PER_FRAME := 8
+## Distance en deçà de laquelle un poursuiveur calcule sa propre direction exacte ;
+## au-delà, il suit la direction partagée de sa case (voir enemy_spawner.gd).
+const CROWD_EXACT_DIST := 6.0
+## Au-delà de cette distance, move_and_slide n'est appelé qu'une image sur trois.
+const SLIDE_LOD_DIST := 18.0
+const SLIDE_LOD_EVERY := 3
 
 ## Voile blanc posé sur le modèle pendant un instant quand il est touché.
 static var _flash_mat: StandardMaterial3D
 static var _numbers_frame := -1
 static var _numbers_count := 0
+static var _death_fx_frame := -1
+static var _death_fx_count := 0
+static var _new_gems_frame := -1
+static var _new_gems_count := 0
+static var _last_new_gem: Node = null
 ## Guillotine : rang de la fusion (-1 = inactive).
 static var guillotine_rank := -1
 ## Résistances déjà signalées (« résiste » / « vulnérable ») : type|élément.
@@ -169,7 +182,7 @@ func _physics_step(delta: float) -> void:
 		spawn_time -= delta
 		velocity.x = 0.0
 		velocity.z = 0.0
-		_slide()
+		_slide(delta)
 		if spawn_time <= 0.0 and _anim:
 			_anim.play(_move_anim, 0.2)
 			_anim.speed_scale = clampf(move_speed / _ref_speed, 0.6, 2.2)
@@ -183,7 +196,7 @@ func _physics_step(delta: float) -> void:
 			status_frozen = false
 			slow_factor = 1.0
 			slow_time = 0.0
-		_slide()
+		_slide(delta)
 		return
 
 	_tick_act(delta)
@@ -192,33 +205,55 @@ func _physics_step(delta: float) -> void:
 		_knock = _knock.move_toward(Vector3.ZERO, 30.0 * delta)
 		velocity.x += _knock.x
 		velocity.z += _knock.z
-		_slide()
+		_slide(delta)
 		return
+	var target_dist := -1.0
 	_cooldown -= delta
 	if is_instance_valid(_target):
 		var to_target := _target.global_position - global_position
 		to_target.y = 0.0
-		var distance := to_target.length()
+		var dist_sq := to_target.length_squared()
+		var dir := Vector3.ZERO
+		if dist_sq <= CROWD_EXACT_DIST * CROWD_EXACT_DIST:
+			# Près : la direction exacte sert au contact et à la rotation.
+			target_dist = sqrt(dist_sq)
+			if target_dist > 0.05:
+				dir = to_target / target_dist
+		else:
+			# Loin : direction partagée de la case, calculée une fois par tick.
+			if _spawner and _spawner.has_method("cell_dir"):
+				dir = _spawner.cell_dir(global_position)
+			if dir == Vector3.ZERO:
+				# Filet de sécurité si la case n'a pas de direction (pas de cible).
+				target_dist = sqrt(dist_sq)
+				if target_dist > 0.05:
+					dir = to_target / target_dist
+			else:
+				# Distance réelle : le niveau de détail de _slide commence à SLIDE_LOD_DIST.
+				target_dist = sqrt(dist_sq)
 		var push := Vector3.ZERO
 		if _spawner:
-			push = _spawner.separation(self, spacing) * 8.0
-		if distance > 0.05:
-			var dir := to_target / distance
+			var pt := Prof.t()
+			push = _spawner.crowd_push(self, spacing)
+			Prof.add(&"ennemis_separation", pt)
+		if dir != Vector3.ZERO:
+			var speed := move_speed
 			# Collé au joueur : on cesse d'avancer (évite que toute la horde s'entasse).
-			var speed := move_speed if distance > contact_range * 0.6 else 0.0
+			if target_dist >= 0.0 and target_dist <= contact_range * 0.6:
+				speed = 0.0
 			if slow_time > 0.0:
 				slow_time -= delta
 				speed *= slow_factor
 			velocity.x = dir.x * speed + _knock.x + push.x
 			velocity.z = dir.z * speed + _knock.z + push.z
 			rotation.y = atan2(-dir.x, -dir.z)
-		if distance < contact_range and _cooldown <= 0.0 and _within_height(_target) \
-				and _target.is_in_group("player"):
+		if target_dist >= 0.0 and target_dist < contact_range and _cooldown <= 0.0 \
+				and _within_height(_target) and _target.is_in_group("player"):
 			_target.take_damage(contact_damage)
 			_cooldown = damage_cooldown
 
 	_knock = _knock.move_toward(Vector3.ZERO, 30.0 * delta)
-	_slide()
+	_slide(delta, target_dist)
 
 
 ## `knockback` : poussée horizontale reçue (direction du coup x force).
@@ -266,7 +301,7 @@ func take_damage(amount: float, knockback := Vector3.ZERO, element := "", is_cri
 		# corps physique de 20 ennemis d'un coup d'épée faisait ramer la physique).
 		_apply_status(element, final_amount)
 		var model := get_node_or_null("Model")
-		if model:
+		if model and not _vat:
 			var tween := create_tween()
 			tween.tween_property(model, "scale", Vector3.ONE * 1.25, 0.05)
 			tween.tween_property(model, "scale", Vector3.ONE, 0.1)
@@ -274,21 +309,36 @@ func take_damage(amount: float, knockback := Vector3.ZERO, element := "", is_cri
 
 func _drop_gem() -> void:
 	if death_fx != null:
-		var fx := death_fx.instantiate()
-		fx.position = global_position + Vector3.UP * 0.8
-		get_tree().current_scene.add_child.call_deferred(fx)
+		var frame := Engine.get_physics_frames()
+		if frame != _death_fx_frame:
+			_death_fx_frame = frame
+			_death_fx_count = 0
+		_death_fx_count += 1
+		if _death_fx_count <= MAX_DEATH_FX_PER_FRAME:
+			var fx := death_fx.instantiate()
+			fx.position = global_position + Vector3.UP * 0.8
+			get_tree().current_scene.add_child.call_deferred(fx)
 	if gem_scene == null:
 		return
-	var gems := get_tree().get_nodes_in_group("gems")
-	if gems.size() >= MAX_GEMS:
+	var gems_count := get_tree().get_node_count_in_group("gems")
+	if gems_count >= MAX_GEMS:
 		# Trop d'âmes au sol : on grossit une âme existante au lieu d'en créer une.
-		gems[randi() % gems.size()].value += xp_value
+		_add_xp_to_existing_gem()
 	else:
-		var gem := gem_scene.instantiate()
-		gem.value = xp_value
-		gem.position = Terrain.on_ground(global_position)
-		# Différé : on peut être en plein calcul physique (collision du projectile).
-		get_tree().current_scene.add_child.call_deferred(gem)
+		var frame := Engine.get_physics_frames()
+		if frame != _new_gems_frame:
+			_new_gems_frame = frame
+			_new_gems_count = 0
+			_last_new_gem = null
+		_new_gems_count += 1
+		if _new_gems_count > MAX_NEW_GEMS_PER_FRAME:
+			_add_xp_to_existing_gem()
+		else:
+			var gem := gem_scene.instantiate()
+			gem.value = xp_value
+			gem.position = Terrain.on_ground(global_position)
+			get_tree().current_scene.add_child.call_deferred(gem)
+			_last_new_gem = gem
 	if randf() < pickup_chance and get_tree().get_node_count_in_group("pickups") < MAX_PICKUPS:
 		var pickup := Pickup.new()
 		pickup.kind = Pickup.random_kind()
@@ -302,6 +352,15 @@ func _drop_gem() -> void:
 		var scene := get_tree().current_scene
 		if scene and scene.get("_hud"):
 			scene._hud.show_toast("Butin d'élite : %s" % msg)
+
+
+func _add_xp_to_existing_gem() -> void:
+	if _last_new_gem and is_instance_valid(_last_new_gem):
+		_last_new_gem.value += xp_value
+		return
+	var gems := get_tree().get_nodes_in_group("gems")
+	if gems.size() > 0:
+		gems[randi() % gems.size()].value += xp_value
 
 
 ## Recul, flash blanc et chiffre de dégâts.
@@ -884,11 +943,28 @@ var _grounded := false
 ## Déplacement : collisions avec le décor (move_and_slide), puis posé sur le relief
 ## par le calcul de la hauteur du sol. Le sol n'est pas testé par la physique des
 ## ennemis (couche 5) : avec la horde, c'était bien trop coûteux.
-func _slide() -> void:
-	move_and_slide()
-	var g := Terrain.height(global_position.x, global_position.z)
-	if global_position.y <= g + 0.3 and velocity.y <= 0.5:
-		global_position.y = g
+func _slide(delta := 0.0, target_dist := -1.0) -> void:
+	var should_slide := true
+	var horizontal_speed := Vector2(velocity.x, velocity.z).length()
+	# Un ennemi immobile au sol n'appelle pas move_and_slide.
+	var g := Terrain.height_fast(global_position.x, global_position.z)
+	if horizontal_speed < 0.01 and global_position.y <= g + 0.3:
+		should_slide = false
+	# Loin de la cible : move_and_slide seulement une image sur SLIDE_LOD_EVERY,
+	# décalé par ennemi (créneau tiré au _ready, comme _anim_slot).
+	elif target_dist > SLIDE_LOD_DIST:
+		var frame := Engine.get_physics_frames()
+		if (frame + _anim_slot) % SLIDE_LOD_EVERY != 0:
+			should_slide = false
+	if should_slide:
+		var pt := Prof.t()
+		move_and_slide()
+		Prof.add(&"ennemis_move_and_slide", pt)
+	else:
+		global_position += Vector3(velocity.x, 0.0, velocity.z) * delta
+	var g2 := Terrain.height_fast(global_position.x, global_position.z)
+	if global_position.y <= g2 + 0.3 and velocity.y <= 0.5:
+		global_position.y = g2
 		velocity.y = 0.0
 		_grounded = true
 	else:

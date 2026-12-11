@@ -3,6 +3,7 @@ extends Node
 ## améliorations au maximum, rythme d'apparition au plus haut, horde au plafond)
 ## et affiche les performances toutes les 2 s, puis la moyenne.
 ##
+##   -- --horde=500 : N ennemis en vie, le héros ne frappe pas (coût de l'IA).
 ##   -- --late [--class=pyro] [--quality=3] [--bench-time=20] [--prof]
 ##   --prof : profil détaillé par système (voir autoload/prof.gd), exporté à la fin.
 ##   Multijoueur (voir title.gd) : -- --mp-bench=4 (hôte, attend 3 invités)
@@ -35,7 +36,14 @@ func _run() -> void:
 	player._invulnerable_time = 1e9
 	player.xp_to_next = 100000000
 	player.level = 75
-	_late_build()
+	var horde := int(arg_value("horde", "0"))
+	if horde > 0:
+		# Banc de la horde : N ennemis en vie autour d'un héros qui ne frappe pas.
+		main.get_node("Player/AutoWeapon").process_mode = Node.PROCESS_MODE_DISABLED
+		spawner.max_enemies = horde
+		spawner.rate_scale = 20.0
+	else:
+		_late_build()
 	spawner.elapsed = 1200.0
 	main.elapsed = float(arg_value("run-time", "1800"))
 	var duration := float(arg_value("bench-time", "20"))

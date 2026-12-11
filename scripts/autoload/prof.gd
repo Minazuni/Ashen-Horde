@@ -26,8 +26,18 @@ signal exported(paths: Dictionary)
 
 ## Postes connus, dans l'ordre du rapport : identifiant -> libellé.
 const LABELS := {
-	&"spawner": "Apparitions (spawner)",
-	&"ennemis": "Ennemis : IA et déplacement",
+	&"spawner": "Apparitions (spawner) : reste",
+	&"spawner_instanciation": "Apparitions : instanciation de la scène",
+	&"spawner_ajout": "Apparitions : réglage + ajout à l'arbre",
+	&"spawner_grille": "Apparitions : grille d'espacement",
+	&"spawner_etats": "Apparitions : états (brûlure, poison…)",
+	&"spawner_recyclage": "Apparitions : recyclage des traînards",
+	&"spawner_file": "Apparitions : file d'attente (hors création)",
+	&"spawner_cells": "Horde : directions par case",
+	&"terrain_cache": "Sol : remplissage du cache de hauteurs",
+	&"ennemis": "Ennemis : IA (reste)",
+	&"ennemis_separation": "Ennemis : espacement entre voisins",
+	&"ennemis_move_and_slide": "Ennemis : move_and_slide (physique)",
 	&"ennemis_anim": "Ennemis : animation",
 	&"rendu_ennemis": "Ennemis : envoi au GPU (MultiMesh)",
 	&"boss": "Boss",
@@ -131,6 +141,8 @@ func _ready() -> void:
 	if "--late" in args:
 		label = "fin_de_partie"
 		warmup = 4.0 if not _has_arg(args, "--prof-warmup=") else warmup
+	elif _has_arg(args, "--horde="):
+		label = "horde_" + Array(args).filter(func(x): return x.begins_with("--horde="))[0].substr(8)
 	elif "--stress" in args:
 		label = "stress"
 	if "--prof" in args:

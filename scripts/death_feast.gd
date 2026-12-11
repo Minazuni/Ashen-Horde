@@ -83,9 +83,10 @@ func _physics_step(delta: float) -> void:
 		return
 	var center := _body.global_position
 	for f in _feasters:
-		var e: Node3D = f.node
-		if not is_instance_valid(e):
+		# Validité testée avant l'affectation typée (un nœud libéré y lève une erreur).
+		if not is_instance_valid(f.node):
 			continue
+		var e: Node3D = f.node
 		var anim: AnimationPlayer = f.anim
 		anim.advance(delta)
 		if f.delay > 0.0:
