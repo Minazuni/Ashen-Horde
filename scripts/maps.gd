@@ -8,6 +8,7 @@ extends RefCounted
 ## - layout : disposition du décor (ruins.gd) et couleurs de la pierre, de l'herbe, des cristaux ;
 ## - roster : ennemis de la carte et leur poids (types dans enemy_spawner.gd, KINDS) ;
 ##   enemy_tint : teinte des os des ennemis de la carte ;
+##   enemy_rim : liseré lumineux des silhouettes (alpha = intensité), quand le sol est de la même couleur ;
 ## - boss : modèle, armes, taille, pattern d'attaques (boss.gd) et serviteurs invoqués.
 
 const MAPS := [
@@ -91,7 +92,9 @@ const MAPS := [
 				"grass_base": Color(0.07, 0.05, 0.1), "grass_tip": Color(0.3, 0.22, 0.4),
 				"crystal": Color(0.65, 0.3, 1.0), "floating": true}},
 		"roster": [["void_spider", 25], ["floating_eye", 20], ["tentacle_horror", 10], ["minion", 25], ["exploder", 20]],
-		"enemy_tint": Color(0.7, 0.6, 0.92),
+		# Os et liseré chauds : la horde ressort sur le sol violet (violet sur violet sinon).
+		"enemy_tint": Color(0.95, 0.88, 0.72),
+		"enemy_rim": Color(1.0, 0.72, 0.38, 0.75),
 		"boss": {"name": "L'Innommé", "model": "Skeleton_Rogue", "weapon": "Skeleton_Blade", "offhand": "Skeleton_Blade",
 			"size": 2.3, "speed": 5.0, "every": 2.0, "summon": "blinker",
 			"pattern": ["blink", "knives", "charge", "blink", "knives"],

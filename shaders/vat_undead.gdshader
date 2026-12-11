@@ -20,6 +20,10 @@ uniform float desaturate : hint_range(0.0, 1.0) = 0.75;
 uniform float darken : hint_range(0.0, 2.0) = 0.72;
 uniform float roughness_value : hint_range(0.0, 1.0) = 0.95;
 uniform float grime : hint_range(0.0, 1.0) = 0.5;
+// Liseré lumineux sur les bords de la silhouette (rim light), pour détacher la horde
+// d'un sol de même couleur. rgb : couleur, a : intensité (0 = aucun).
+uniform vec4 rim_color : source_color = vec4(1.0, 0.7, 0.35, 0.0);
+uniform float rim_power = 3.0;
 
 varying vec3 world_pos;
 varying float flash;
@@ -69,5 +73,6 @@ void fragment() {
 		ALBEDO = mix(c, vec3(1.0), flash * 0.75);
 		ROUGHNESS = clamp(roughness_value + (n - 0.5) * 0.2, 0.0, 1.0);
 		EMISSION = vec3(flash * 0.6);
+		EMISSION += rim_color.rgb * rim_color.a * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), rim_power);
 	}
 }

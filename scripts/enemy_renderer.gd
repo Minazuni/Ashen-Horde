@@ -23,6 +23,8 @@ class Batch:
 
 var _batches := {}
 var eye_color := Color(1.0, 0.15, 0.05)
+## Liseré des silhouettes (carte « enemy_rim ») ; alpha = intensité, 0 = aucun.
+var rim_color := Color(0, 0, 0, 0)
 
 
 func _ready() -> void:
@@ -33,6 +35,8 @@ func _ready() -> void:
 
 
 func register(enemy: Node3D) -> void:
+	if enemy.rim_color != rim_color:
+		set_rim_color(enemy.rim_color)
 	var tint: Color = enemy.body_tint if enemy.body_tint.a > 0.0 else DEFAULT_TINT
 	var key := "%s|%s" % [enemy.variant, tint.to_html()]
 	var batch: Batch = _batches.get(key)
@@ -60,6 +64,7 @@ func _make_batch(variant: String, tint: Color) -> Batch:
 	body.set_shader_parameter("vat_nrm", d.nrm)
 	body.set_shader_parameter("albedo_tex", d.albedo)
 	body.set_shader_parameter("tint", tint)
+	body.set_shader_parameter("rim_color", rim_color)
 	mesh.surface_set_material(0, body)
 	var batch := Batch.new()
 	if mesh.get_surface_count() > 1:
@@ -87,6 +92,7 @@ func _make_creature_batch(id: String, tint: Color) -> Batch:
 	mat.set_shader_parameter("cadence", d.cadence)
 	# La teinte de la carte n'est qu'un voile sur la texture de la créature.
 	mat.set_shader_parameter("tint", tint.lerp(Color.WHITE, 0.6) if tint != DEFAULT_TINT else Color.WHITE)
+	mat.set_shader_parameter("rim_color", rim_color)
 	mesh.surface_set_material(0, mat)
 	var batch := Batch.new()
 	_attach(batch, mesh)
@@ -111,6 +117,13 @@ func set_eye_color(c: Color) -> void:
 	for b in _batches.values():
 		if b.eye_mat:
 			b.eye_mat.set_shader_parameter("eye_color", c)
+
+
+func set_rim_color(c: Color) -> void:
+	rim_color = c
+	for b in _batches.values():
+		var mat: ShaderMaterial = b.mmi.multimesh.mesh.surface_get_material(0)
+		mat.set_shader_parameter("rim_color", c)
 
 
 func _process(_delta: float) -> void:

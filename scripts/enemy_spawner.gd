@@ -65,6 +65,8 @@ var damage_mult := 1.0
 var rate_scale := 1.0
 ## Couleur des yeux des morts-vivants (suit la zone).
 var eye_color := Color(1.0, 0.15, 0.05)
+## Liseré des silhouettes de la carte (maps.gd, enemy_rim).
+var rim_color := Color(0, 0, 0, 0)
 ## Teinte des os sur la carte en cours (transparente : aucune).
 var map_tint := Color(0, 0, 0, 0)
 ## Ennemis de la carte en cours : [[type, poids], …] (voir KINDS et maps.gd).
@@ -235,6 +237,7 @@ func spawn_at(pos: Vector3, kind := "") -> Node3D:
 	var bonus := hp_bonus()
 	var xp_k := apply_kind(enemy, kind if kind != "" else _roll_kind())
 	enemy.eye_color = eye_color
+	enemy.rim_color = rim_color
 	# Les ennemis du début restent à 1 PV (tués d'un coup) : seule la vie gagnée avec
 	# le temps est augmentée par la compensation.
 	enemy.max_health = (enemy.max_health + bonus * density) * hp_mult
@@ -439,6 +442,7 @@ func spawn_puppet(info: Dictionary) -> Node3D:
 	enemy.net_id = info.id
 	apply_kind(enemy, info.k)
 	enemy.eye_color = eye_color
+	enemy.rim_color = rim_color
 	enemy.max_health = info.hp
 	enemy.move_speed = info.s
 	enemy.contact_damage = info.d

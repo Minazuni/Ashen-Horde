@@ -233,6 +233,7 @@ func _apply_zone() -> void:
 	_spawner.eye_color = def.tint
 	_spawner.roster = def.roster
 	_spawner.map_tint = def.get("enemy_tint", Color(0, 0, 0, 0))
+	_spawner.rim_color = def.get("enemy_rim", Color(0, 0, 0, 0))
 	_arena.apply_zone(def, zone)
 	_hud.set_zone(zone, def.name)
 

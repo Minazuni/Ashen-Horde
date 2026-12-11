@@ -54,6 +54,8 @@ var variant := "minion"
 ## Créature de la carte (creatures.gd) à la place d'un squelette ; "" = squelette.
 var creature := ""
 var eye_color := Color(1.0, 0.15, 0.05)
+## Liseré de la silhouette (couleur de la carte), appliqué par enemy_renderer.gd.
+var rim_color := Color(0, 0, 0, 0)
 ## Durée pendant laquelle il sort de terre (immobile, inoffensif).
 var spawn_time := 0.9
 ## AnimationPlayer (squelette) ou lecteur GPU (Vat.Player) selon `_vat`.
