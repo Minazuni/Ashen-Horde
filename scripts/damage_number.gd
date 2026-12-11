@@ -1,13 +1,19 @@
 extends Label3D
 ## Chiffre de dégâts qui jaillit au-dessus d'un ennemi touché puis s'efface.
 ## Créé en code : `DamageNumber.new()`, régler `amount` et `position`, puis l'ajouter.
+## `element` colore le chiffre (voir scripts/elements.gd).
+
+const Elements := preload("res://scripts/elements.gd")
 
 var amount := 1.0
 var color := Color(1.0, 0.86, 0.55)
+var element := ""
 
 
 func _ready() -> void:
 	add_to_group("damage_numbers")
+	if element != "":
+		color = Elements.COLORS.get(element, color)
 	text = "%d" % roundi(amount) if is_equal_approx(amount, roundf(amount)) else "%.1f" % amount
 	billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	no_depth_test = true

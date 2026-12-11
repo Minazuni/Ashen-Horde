@@ -56,7 +56,6 @@ var _altar_light: OmniLight3D
 var _altar_accepted := false
 var _golden_gems: Array = []
 var _event_sound := ""
-var _hint_timer := 0.0
 
 
 func _ready() -> void:
@@ -181,11 +180,6 @@ func _start_event_by_id(id: String) -> void:
 func _tick_event(delta: float) -> void:
 	event_elapsed += delta
 	_tick_event_by_id(current_event_id, delta)
-	# Suivi à l'écran rafraîchi dix fois par seconde (jauge et secondes).
-	_hint_timer -= delta
-	if _hint_timer <= 0.0 and event_active:
-		_hint_timer = 0.1
-		_update_hint()
 	if event_duration > 0.0 and event_elapsed >= event_duration:
 		_end_event(_event_success)
 
@@ -227,8 +221,6 @@ func _end_event(success: bool) -> void:
 	if ended_id == "elite" and Net.active and Net.is_host and Net.game:
 		Net.game.send_event("evt_end", [ended_id, success, event_data.get("death_pos", event_data["pos"])])
 	zones.event_hint_override = false
-	if hud.has_method("end_event"):
-		hud.end_event(success)
 	if zones.state == zones.WAITING:
 		hud.update_zone_timer(zones.time_left)
 	event_active = false
@@ -593,25 +585,6 @@ func _update_hint() -> void:
 		var pct := int(_sanctuary_capture_time / 8.0 * 100.0)
 		text = "Sanctuaire : %d %%" % pct
 	hud.set_zone_hint(text)
-	# Suivi détaillé : consigne et jauge (temps restant, ou capture du sanctuaire).
-	if hud.has_method("update_event"):
-		var info := {}
-		for ev in EVENTS:
-			if ev.id == current_event_id:
-				info = ev
-		var progress := remaining / maxf(event_duration, 0.01)
-		var right := "%d s" % ceili(remaining)
-		var color := Color(0.92, 0.76, 0.45)
-		match current_event_id:
-			"sanctuary":
-				progress = clampf(_sanctuary_capture_time / 8.0, 0.0, 1.0)
-				right = "%d %%  ·  %d s" % [int(progress * 100.0), ceili(remaining)]
-				color = Color(0.55, 0.85, 1.0)
-			"eclipse":
-				color = Color(0.75, 0.5, 1.0)
-			"altar":
-				color = Color(1.0, 0.4, 0.3)
-		hud.update_event(info.get("name", current_event_id), info.get("desc", ""), progress, right, color)
 
 
 func _event_name(id: String) -> String:

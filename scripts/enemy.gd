@@ -32,6 +32,8 @@ static var _numbers_frame := -1
 static var _numbers_count := 0
 ## Guillotine : rang de la fusion (-1 = inactive).
 static var guillotine_rank := -1
+## Résistances déjà signalées (« résiste » / « vulnérable ») : type|élément.
+static var _resist_seen := {}
 
 @export var move_speed := 4.6
 @export var max_health := 1.0
@@ -58,6 +60,7 @@ var spawn_time := 0.9
 var _anim
 const VatPlayer := preload("res://scripts/autoload/vat.gd").Player
 const Creatures := preload("res://scripts/creatures.gd")
+const Elements := preload("res://scripts/elements.gd")
 var _vat := false
 var _vat_base := Transform3D.IDENTITY
 var _model_node: Node3D
@@ -79,6 +82,20 @@ var _target: Node3D
 var _cooldown := 0.0
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var _knock := Vector3.ZERO
+var resist := {}
+var status_frost := 0
+var status_frost_time := 0.0
+var status_frozen := false
+var status_frozen_time := 0.0
+var status_freeze_immune := 0.0
+var status_burn_dps := 0.0
+var status_burn_time := 0.0
+var status_poison_charges := 0
+var status_poison_dps := 0.0
+var status_poison_time := 0.0
+var status_crack := 0
+var status_crack_time := 0.0
+var status_flags := 0
 var _meshes: Array[Node] = []
 var _spawner: Node
 ## Distance gardée avec les autres ennemis.
@@ -149,6 +166,17 @@ func _physics_process(delta: float) -> void:
 			_anim.speed_scale = clampf(move_speed / _ref_speed, 0.6, 2.2)
 		return
 
+	if status_frozen:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		status_frozen_time -= delta
+		if status_frozen_time <= 0.0:
+			status_frozen = false
+			slow_factor = 1.0
+			slow_time = 0.0
+		_slide()
+		return
+
 	_tick_act(delta)
 	if behavior != "melee" and is_instance_valid(_target) and _behave(delta):
 		_cooldown -= delta
@@ -185,16 +213,23 @@ func _physics_process(delta: float) -> void:
 
 
 ## `knockback` : poussée horizontale reçue (direction du coup x force).
-## `element` : réservé aux dégâts élémentaires ; `is_crit` : coup critique (Guillotine).
-func take_damage(amount: float, knockback := Vector3.ZERO, _element := "", is_crit := false) -> void:
+## `element` : gel, feu, poison, chaos ou "" (physique) ; `is_crit` : coup critique (Guillotine).
+func take_damage(amount: float, knockback := Vector3.ZERO, element := "", is_crit := false) -> void:
 	if health <= 0.0:
 		return
 	if puppet:
-		_puppet_hit(amount, knockback)
+		_puppet_hit(amount, knockback, element)
 		return
-	health -= amount
+	var res := 0.0
+	if element != "" and not resist.is_empty():
+		res = float(resist.get(element, 0.0))
+	var final_amount: float = amount * Elements.res_mult(res, element)
+	if status_crack > 0:
+		final_amount *= 1.0 + 0.03 * status_crack
+	health -= final_amount
 	Sound.play("hit")
-	_hit_feedback(amount, knockback)
+	_maybe_show_resist(element, res)
+	_hit_feedback(final_amount, knockback, element)
 	var killed := health <= 0.0
 	if is_crit and guillotine_rank >= 0 and health > 0.0 and health <= max_health * 0.15 and not is_guardian():
 		health = 0.0
@@ -207,6 +242,7 @@ func take_damage(amount: float, knockback := Vector3.ZERO, _element := "", is_cr
 	else:
 		# Petit « pop » visuel quand on est touché (sur le modèle seul : agrandir le
 		# corps physique de 20 ennemis d'un coup d'épée faisait ramer la physique).
+		_apply_status(element, final_amount)
 		var model := get_node_or_null("Model")
 		if model:
 			var tween := create_tween()
@@ -239,7 +275,7 @@ func _drop_gem() -> void:
 
 
 ## Recul, flash blanc et chiffre de dégâts.
-func _hit_feedback(amount: float, knockback: Vector3) -> void:
+func _hit_feedback(amount: float, knockback: Vector3, element := "") -> void:
 	knockback.y = 0.0
 	_knock += knockback * knockback_scale
 	if _vat:
@@ -259,8 +295,73 @@ func _hit_feedback(amount: float, knockback: Vector3) -> void:
 		return
 	var number := DamageNumber.new()
 	number.amount = amount
+	number.element = element
 	number.position = global_position + Vector3(0, number_height * scale.y + randf() * 0.3, 0)
 	get_tree().current_scene.add_child.call_deferred(number)
+
+
+func _apply_status(element: String, damage: float) -> void:
+	match element:
+		"fire":
+			var new_burn: float = damage * 0.2
+			if new_burn >= status_burn_dps or status_burn_time <= 0.0:
+				status_burn_dps = new_burn
+				status_burn_time = 3.0
+		"poison":
+			if status_poison_charges < 10:
+				status_poison_charges += 1
+				status_poison_dps += damage * 0.04
+				status_poison_time = maxf(status_poison_time, 5.0)
+		"chaos":
+			if status_crack < 5:
+				status_crack += 1
+				status_crack_time = 4.0
+		"ice":
+			if status_freeze_immune > 0.0 or status_frozen:
+				return
+			status_frost_time = 3.0  # les charges de froid retombent 3 s après le dernier coup
+			if is_in_group("bosses"):
+				status_frost = mini(status_frost + 1, 5)  # gardien : ralenti, jamais gelé
+			else:
+				status_frost += 1
+				if status_frost >= 5:
+					status_frost = 0
+					status_frozen = true
+					status_frozen_time = 1.5
+					status_freeze_immune = 4.0
+
+
+## Nouvelle partie : les mentions « résiste » / « vulnérable » réapparaissent.
+static func reset_resist_seen() -> void:
+	_resist_seen.clear()
+
+
+func _maybe_show_resist(element: String, res: float) -> void:
+	if element == "":
+		return
+	if res <= 0.01 and res >= -0.01:
+		return
+	var key := kind + "|" + element
+	if _resist_seen.has(key):
+		return
+	_resist_seen[key] = true
+	var label := Label3D.new()
+	label.text = "résiste" if res > 0.0 else "vulnérable"
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.fixed_size = true
+	label.pixel_size = 0.001
+	label.font_size = 28
+	label.outline_size = 8
+	label.outline_modulate = Color(0, 0, 0, 0.85)
+	label.modulate = Elements.COLORS.get(element, Color.WHITE)
+	label.render_priority = 12
+	label.position = global_position + Vector3(0, number_height * scale.y + 0.8, 0)
+	get_tree().current_scene.add_child.call_deferred(label)
+	var tween := label.create_tween().set_parallel()
+	tween.tween_property(label, "position:y", label.position.y + 0.5, 0.5)
+	tween.tween_property(label, "modulate:a", 0.0, 0.4).set_delay(0.3)
+	tween.chain().tween_callback(label.queue_free)
 
 
 func _end_flash() -> void:
@@ -558,12 +659,12 @@ func _puppet_physics(delta: float) -> void:
 
 
 ## Coup porté à une copie : effet immédiat ici, dégâts envoyés à l'hôte.
-func _puppet_hit(amount: float, knockback: Vector3) -> void:
+func _puppet_hit(amount: float, knockback: Vector3, element := "") -> void:
 	health -= amount
 	Sound.play("hit")
-	_hit_feedback(amount, knockback)
+	_hit_feedback(amount, knockback, element)
 	if Net.game:
-		Net.game.queue_damage(net_id, amount, knockback)
+		Net.game.queue_damage(net_id, amount, knockback, element)
 
 
 ## L'hôte annonce sa mort : âmes et objets tombent ici aussi (butin propre à chacun).

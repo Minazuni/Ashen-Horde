@@ -29,6 +29,8 @@ var keep_distance := 0.0
 var model_name := "Skeleton_Warrior"
 var weapon := "Skeleton_Axe"
 var offhand := ""
+## Résistances du gardien (clés ice/fire/poison/chaos). Toujours ≥ 0.
+var res := {}
 
 const CharacterModel := preload("res://scripts/character_model.gd")
 const BOSS_MODEL := "res://assets/models/kaykit/skeletons/%s.glb"
@@ -60,6 +62,11 @@ func _ready() -> void:
 	_build()
 	super._ready()
 	add_to_group("bosses")
+	if not res.is_empty():
+		var r: Dictionary = res.duplicate()
+		for key in r.keys():
+			r[key] = maxf(0.0, float(r[key]))
+		resist = r
 	_base_speed = move_speed
 
 
@@ -306,14 +313,23 @@ func _play_attack_anim(kind: String) -> void:
 			_visual.replay("Spellcast_Shoot", 0.08, 1.6)
 
 
-func take_damage(amount: float, knockback := Vector3.ZERO, _element := "", _is_crit := false) -> void:
+func take_damage(amount: float, knockback := Vector3.ZERO, element := "", _is_crit := false) -> void:
 	if health <= 0.0:
 		return
 	if puppet:
-		_puppet_hit(amount, knockback)
+		_puppet_hit(amount, knockback, element)
 		return
-	health -= amount
-	_hit_feedback(amount, knockback)
+	var res_value := 0.0
+	if element != "":
+		res_value = maxf(0.0, float(resist.get(element, 0.0)))  # jamais négative
+	var final_amount: float = amount * Elements.res_mult(res_value, element)
+	if status_crack > 0:
+		final_amount *= 1.0 + 0.03 * status_crack
+	health -= final_amount
+	_maybe_show_resist(element, res_value)
+	_hit_feedback(final_amount, knockback, element)
+	if health > 0.0:
+		_apply_status(element, final_amount)
 	if health <= 0.0:
 		_drop_gem()
 		died.emit(self)

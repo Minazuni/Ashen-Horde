@@ -43,6 +43,8 @@ const SWORD_ARC := {"sword": 150.0, "greatsword": 230.0}
 var style := "orb"
 ## Couleur de la classe (braises, liseré des armes, traînée de l'épée).
 var color := Color(1.0, 0.55, 0.2)
+## Élément de l'arme, vide = physique (voir scripts/elements.gd).
+var element := ""
 ## Matériau du cœur des braises ; null = celui de la scène.
 var projectile_material: Material
 ## Bonus temporaire de cadence de tir (arc) : 2.0 = deux fois plus vite.
@@ -157,7 +159,7 @@ func _spawn_projectile(origin: Vector3, direction: Vector3, cosmetic: bool) -> v
 		dmg, pierce, cfg.get("knockback", BASE_KNOCKBACK) * knockback_mult,
 		cfg.get("homing", 0.0), cfg.get("spin", 0.0), cosmetic,
 		minf(BASE_LIFETIME, (attack_range + 4.0) / cfg.speed) if cosmetic else BASE_LIFETIME,
-		is_crit)
+		is_crit, element)
 
 
 ## Apparence des projectiles de cette arme (modèle 3D ou braise), créée une fois.
@@ -240,7 +242,7 @@ func _swing_at(dir: Vector3) -> void:
 		var n := d / dist if dist > 0.01 else dir
 		if arc < TAU - 0.01 and n.dot(dir) < cos_half:
 			continue
-		enemy.take_damage(hit_damage(), n * (14.0 if style == "greatsword" else 9.0) * knockback_mult)
+		enemy.take_damage(hit_damage(), n * (14.0 if style == "greatsword" else 9.0) * knockback_mult, element)
 	_slash_fx(origin, dir, reach, arc)
 	if Net.game:
 		Net.game.send_fx("slash", [origin, dir, reach, arc])

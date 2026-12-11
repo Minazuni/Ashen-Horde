@@ -66,49 +66,68 @@ var roster: Array = [["minion", 60], ["rogue", 25], ["warrior", 15]]
 ## hp, speed, dmg, xp : multiplicateurs ; scale : taille ; tint : teinte du corps ;
 ## nh / hh : hauteur des chiffres de dégâts / de la zone de contact ; kb : part du recul subi.
 const KINDS := {
-	"minion": {"v": "minion"},
-	"rogue": {"v": "rogue", "speed": 1.3},
-	"warrior": {"v": "warrior", "hp": 2.5, "speed": 0.75, "dmg": 1.5, "xp": 3, "nh": 2.2, "hh": 1.4},
-	"drowned": {"v": "minion", "c": "drowned", "hp": 1.8, "speed": 0.85, "xp": 1.5},
-	"mage": {"v": "mage", "beh": "ranged", "hp": 1.4, "speed": 0.9, "xp": 2},
-	"charger": {"v": "rogue", "beh": "charger", "hp": 1.6, "speed": 1.05, "xp": 2, "tint": Color(1.0, 0.62, 0.55)},
-	"brute": {"v": "warrior", "hp": 5.0, "speed": 0.6, "dmg": 2.2, "xp": 6, "scale": 1.3, "nh": 2.8, "hh": 1.7, "kb": 0.4,
-		"tint": Color(0.75, 0.7, 0.65)},
-	"exploder": {"v": "minion", "beh": "exploder", "hp": 0.8, "speed": 1.5, "xp": 1, "scale": 0.85, "tint": Color(1.0, 0.6, 0.35)},
-	"blinker": {"v": "rogue", "beh": "blinker", "hp": 1.5, "xp": 2, "tint": Color(0.72, 0.62, 1.0)},
+	"minion": {"v": "minion", "res": {"fire": -0.25, "poison": 0.25}},
+	"rogue": {"v": "rogue", "speed": 1.3, "res": {"fire": -0.25, "poison": 0.25}},
+	"warrior": {"v": "warrior", "hp": 2.5, "speed": 0.75, "dmg": 1.5, "xp": 3, "nh": 2.2, "hh": 1.4,
+		"res": {"poison": 0.25}},
+	"drowned": {"v": "minion", "c": "drowned", "hp": 1.8, "speed": 0.85, "xp": 1.5,
+		"res": {"ice": -0.5, "fire": 0.5}},
+	"mage": {"v": "mage", "beh": "ranged", "hp": 1.4, "speed": 0.9, "xp": 2,
+		"res": {"ice": 0.25, "poison": 0.25, "chaos": 0.25}},
+	"charger": {"v": "rogue", "beh": "charger", "hp": 1.6, "speed": 1.05, "xp": 2,
+		"tint": Color(1.0, 0.62, 0.55), "res": {"fire": -0.25, "poison": 0.25}},
+	"brute": {"v": "warrior", "hp": 5.0, "speed": 0.6, "dmg": 2.2, "xp": 6, "scale": 1.3, "nh": 2.8, "hh": 1.7,
+		"kb": 0.4, "tint": Color(0.75, 0.7, 0.65), "res": {"poison": 0.25}},
+	"exploder": {"v": "minion", "beh": "exploder", "hp": 0.8, "speed": 1.5, "xp": 1, "scale": 0.85,
+		"tint": Color(1.0, 0.6, 0.35), "res": {"ice": -0.25, "fire": 0.5}},
+	"blinker": {"v": "rogue", "beh": "blinker", "hp": 1.5, "xp": 2, "tint": Color(0.72, 0.62, 1.0),
+		"res": {"poison": 0.25, "chaos": 0.5}},
 	# Créatures propres aux cartes (c : modèle de creatures.gd, v : squelette de secours).
 	# Cimetière : goule (rapide), fossoyeur (colosse), chauve-souris (fond sur le joueur).
-	"ghoul": {"v": "minion", "c": "ghoul", "hp": 1.3, "speed": 1.15, "xp": 1.5},
+	"ghoul": {"v": "minion", "c": "ghoul", "hp": 1.3, "speed": 1.15, "xp": 1.5,
+		"res": {"fire": -0.25, "poison": 0.5}},
 	"gravedigger": {"v": "warrior", "c": "gravedigger", "hp": 4.5, "speed": 0.6, "dmg": 2.0, "xp": 5, "nh": 2.6,
-		"hh": 1.6, "kb": 0.4},
-	"plague_bat": {"v": "rogue", "c": "plague_bat", "beh": "charger", "hp": 0.9, "speed": 1.2, "xp": 1.5, "nh": 2.0},
+		"hh": 1.6, "kb": 0.4, "res": {"poison": 0.25}},
+	"plague_bat": {"v": "rogue", "c": "plague_bat", "beh": "charger", "hp": 0.9, "speed": 1.2, "xp": 1.5,
+		"nh": 2.0, "res": {"ice": -0.25, "fire": -0.5, "poison": 0.5}},
 	# Crypte : noyé (plus haut), sangsue (fonce), crabe d'os (vif).
-	"leech": {"v": "rogue", "c": "leech", "beh": "charger", "hp": 1.5, "speed": 1.0, "xp": 2, "nh": 1.2, "hh": 1.0},
-	"bone_crab": {"v": "minion", "c": "bone_crab", "hp": 1.2, "speed": 1.3, "xp": 1.5, "nh": 1.4, "hh": 1.0},
+	"leech": {"v": "rogue", "c": "leech", "beh": "charger", "hp": 1.5, "speed": 1.0, "xp": 2, "nh": 1.2,
+		"hh": 1.0, "res": {"ice": -0.25, "fire": 0.25, "poison": 0.5}},
+	"bone_crab": {"v": "minion", "c": "bone_crab", "hp": 1.2, "speed": 1.3, "xp": 1.5, "nh": 1.4, "hh": 1.0,
+		"res": {"ice": 0.25, "poison": 0.25}},
 	# Bastion : chevalier maudit, molosse infernal (fonce), diablotin (explose).
 	"cursed_knight": {"v": "warrior", "c": "cursed_knight", "hp": 2.8, "speed": 0.8, "dmg": 1.6, "xp": 3, "nh": 2.3,
-		"hh": 1.4},
-	"hellhound": {"v": "rogue", "c": "hellhound", "beh": "charger", "hp": 1.6, "speed": 1.15, "xp": 2, "nh": 1.6},
-	"fire_imp": {"v": "minion", "c": "fire_imp", "beh": "exploder", "hp": 0.8, "speed": 1.5, "xp": 1, "nh": 1.4},
+		"hh": 1.4, "res": {"fire": 0.25, "poison": 0.25, "chaos": 0.25}},
+	"hellhound": {"v": "rogue", "c": "hellhound", "beh": "charger", "hp": 1.6, "speed": 1.15, "xp": 2,
+		"nh": 1.6, "res": {"ice": -0.5, "fire": 0.5}},
+	"fire_imp": {"v": "minion", "c": "fire_imp", "beh": "exploder", "hp": 0.8, "speed": 1.5, "xp": 1,
+		"nh": 1.4, "res": {"ice": -0.5, "fire": 0.75, "chaos": 0.25}},
 	# Abîme : horreur à tentacules (colosse), œil flottant (tire), araignée du vide (se téléporte).
 	"tentacle_horror": {"v": "warrior", "c": "tentacle_horror", "hp": 5.0, "speed": 0.55, "dmg": 2.2, "xp": 6,
-		"nh": 2.5, "hh": 1.6, "kb": 0.4},
-	"floating_eye": {"v": "mage", "c": "floating_eye", "beh": "ranged", "hp": 1.2, "speed": 0.9, "xp": 2, "nh": 2.0},
-	"void_spider": {"v": "rogue", "c": "void_spider", "beh": "blinker", "hp": 1.5, "xp": 2, "nh": 1.4, "hh": 1.0},
+		"nh": 2.5, "hh": 1.6, "kb": 0.4, "res": {"fire": -0.25, "poison": 0.25, "chaos": 0.5}},
+	"floating_eye": {"v": "mage", "c": "floating_eye", "beh": "ranged", "hp": 1.2, "speed": 0.9, "xp": 2,
+		"nh": 2.0, "res": {"fire": -0.25, "chaos": 0.5}},
+	"void_spider": {"v": "rogue", "c": "void_spider", "beh": "blinker", "hp": 1.5, "xp": 2, "nh": 1.4,
+		"hh": 1.0, "res": {"ice": -0.25, "fire": -0.25, "poison": 0.5, "chaos": 0.5}},
 	# Ossuaire : scarabées (essaim), momie (endurante), scorpion d'os (fonce).
-	"scarab": {"v": "minion", "c": "scarab", "hp": 0.8, "speed": 1.4, "xp": 1, "nh": 1.3, "hh": 1.0},
-	"mummy": {"v": "minion", "c": "mummy", "hp": 2.2, "speed": 0.8, "dmg": 1.3, "xp": 2.5, "nh": 2.1},
+	"scarab": {"v": "minion", "c": "scarab", "hp": 0.8, "speed": 1.4, "xp": 1, "nh": 1.3, "hh": 1.0,
+		"res": {"ice": -0.25, "fire": 0.25, "poison": 0.25}},
+	"mummy": {"v": "minion", "c": "mummy", "hp": 2.2, "speed": 0.8, "dmg": 1.3, "xp": 2.5, "nh": 2.1,
+		"res": {"fire": -0.5, "poison": 0.5}},
 	"bone_scorpion": {"v": "rogue", "c": "bone_scorpion", "beh": "charger", "hp": 1.8, "speed": 1.05, "xp": 2, "nh": 1.5,
-		"hh": 1.0},
+		"hh": 1.0, "res": {"ice": -0.25, "fire": 0.25, "poison": 0.5}},
 	# Col enneigé : loup de givre (fonce), golem de glace (colosse), spectre du givre (tire).
-	"frost_wolf": {"v": "rogue", "c": "frost_wolf", "beh": "charger", "hp": 1.6, "speed": 1.15, "xp": 2, "nh": 1.7},
+	"frost_wolf": {"v": "rogue", "c": "frost_wolf", "beh": "charger", "hp": 1.6, "speed": 1.15, "xp": 2,
+		"nh": 1.7, "res": {"ice": 0.5, "fire": -0.5}},
 	"ice_golem": {"v": "warrior", "c": "ice_golem", "hp": 5.5, "speed": 0.55, "dmg": 2.3, "xp": 6, "nh": 2.8,
-		"hh": 1.7, "kb": 0.3},
-	"frost_wraith": {"v": "mage", "c": "frost_wraith", "beh": "ranged", "hp": 1.4, "speed": 0.9, "xp": 2, "nh": 2.2},
+		"hh": 1.7, "kb": 0.3, "res": {"ice": 0.75, "fire": -0.5, "poison": 0.5}},
+	"frost_wraith": {"v": "mage", "c": "frost_wraith", "beh": "ranged", "hp": 1.4, "speed": 0.9, "xp": 2,
+		"nh": 2.2, "res": {"ice": 0.5, "fire": -0.25, "poison": 0.5, "chaos": 0.25}},
 }
 
 var _timer := 0.2
 var _recycle_timer := 1.0
+var _status_timer := 0.0
 ## Grille (cases de CELL m) des ennemis, reconstruite à chaque image physique.
 var _grid := {}
 const CELL := 2.0
@@ -164,6 +183,10 @@ func _physics_process(delta: float) -> void:
 		return  # l'hôte fait apparaître les ennemis
 	_rebuild_grid()
 	elapsed += delta
+	_status_timer -= delta
+	if _status_timer <= 0.0:
+		_status_timer = 0.25
+		_tick_statuses(0.25)
 	_timer -= delta
 	_recycle_timer -= delta
 	if _recycle_timer <= 0.0 and is_instance_valid(_player):
@@ -235,6 +258,61 @@ func _recycle_stragglers() -> void:
 			enemy.reset_physics_interpolation()
 
 
+func _tick_statuses(delta: float) -> void:
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		if not is_instance_valid(enemy) or enemy.health <= 0.0:
+			continue
+		var tick_damage := 0.0
+		# Brûlure : 60 % des dégâts du coup sur 3 s.
+		if enemy.status_burn_time > 0.0:
+			enemy.status_burn_time -= delta
+			tick_damage += enemy.status_burn_dps * delta
+			if enemy.status_burn_time <= 0.0:
+				enemy.status_burn_time = 0.0
+				enemy.status_burn_dps = 0.0
+		# Poison : chaque charge fait 4 % des dégâts du coup par seconde.
+		if enemy.status_poison_time > 0.0:
+			enemy.status_poison_time -= delta
+			tick_damage += enemy.status_poison_dps * delta
+			if enemy.status_poison_time <= 0.0:
+				enemy.status_poison_time = 0.0
+				enemy.status_poison_dps = 0.0
+				enemy.status_poison_charges = 0
+		# Gel : immunité après gel, et ralentissement des charges.
+		if enemy.status_freeze_immune > 0.0:
+			enemy.status_freeze_immune -= delta
+		if enemy.status_frost > 0:
+			enemy.status_frost_time -= delta
+			if enemy.status_frost_time <= 0.0:
+				enemy.status_frost = 0
+		if enemy.status_frost > 0:
+			var boss: bool = enemy.is_in_group("bosses")
+			var max_slow_charges := 2.5 if boss else 5.0
+			var slow := 1.0 - 0.10 * minf(float(enemy.status_frost), max_slow_charges)
+			enemy.slow_factor = slow
+			enemy.slow_time = 0.3
+		# Fêlure : +3 % de dégâts subis par charge.
+		if enemy.status_crack > 0:
+			enemy.status_crack_time -= delta
+			if enemy.status_crack_time <= 0.0:
+				enemy.status_crack = 0
+				enemy.status_crack_time = 0.0
+		if tick_damage > 0.0:
+			# Un seul chiffre regroupé par seconde, aucun élément pour ne pas réappliquer un état.
+			enemy.take_damage(tick_damage, Vector3.ZERO, "")
+		# Drapeaux pour le cliché réseau (bits : gelé, brûle, empoisonné, fêlé).
+		var flags := 0
+		if enemy.status_frozen or enemy.status_frozen_time > 0.0:
+			flags |= 1
+		if enemy.status_burn_time > 0.0:
+			flags |= 2
+		if enemy.status_poison_time > 0.0:
+			flags |= 4
+		if enemy.status_crack > 0:
+			flags |= 8
+		enemy.status_flags = flags
+
+
 # ---------- espacement ----------
 # Les ennemis ne se heurtent plus physiquement entre eux : une horde entassée
 # sur le joueur faisait s'écrouler les FPS. À la place, chacun s'écarte de ses
@@ -290,7 +368,9 @@ func _roll_kind() -> String:
 ## Renvoie le multiplicateur d'XP du type.
 func apply_kind(enemy: Node, kind: String) -> float:
 	var k: Dictionary = KINDS.get(kind, KINDS.minion)
+	var res: Dictionary = k.get("res", {})
 	enemy.kind = kind
+	enemy.resist = res
 	enemy.variant = k.v
 	enemy.creature = k.get("c", "")
 	enemy.behavior = k.get("beh", "melee")

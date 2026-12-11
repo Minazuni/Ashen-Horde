@@ -19,7 +19,7 @@ signal disconnected(reason: String)
 ## Version du protocole réseau. À incrémenter dès qu'une RPC, le format d'un snapshot ou
 ## une table de contenu partagée (classes, améliorations, ennemis, cartes, événements…)
 ## change : l'hôte refuse les joueurs d'une autre version.
-const NET_VERSION := 3
+const NET_VERSION := 4
 const DEFAULT_PORT := 24680
 const MAX_PLAYERS := 6
 const GAME_SCENE := "res://scenes/main.tscn"
@@ -329,9 +329,10 @@ func fx(kind: String, args: Array) -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func damage(ids: PackedInt32Array, amounts: PackedFloat32Array, pushes: PackedVector3Array) -> void:
+func damage(ids: PackedInt32Array, amounts: PackedFloat32Array, pushes: PackedVector3Array,
+		elems: PackedByteArray) -> void:
 	if game and is_host:
-		game.on_damage(ids, amounts, pushes)
+		game.on_damage(ids, amounts, pushes, elems)
 
 
 @rpc("authority", "call_remote", "reliable")

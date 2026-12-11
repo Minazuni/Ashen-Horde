@@ -13,6 +13,7 @@ extends Node3D
 ## Créé par main.gd ; les armes appellent `spawn(...)` (voir auto_weapon.gd).
 
 const Terrain := preload("res://scripts/terrain.gd")
+const Elements := preload("res://scripts/elements.gd")
 const CELL := 2.0
 ## Rayon du projectile (l'ancienne sphère de collision).
 const RADIUS := 0.3
@@ -41,6 +42,7 @@ var _speed := PackedFloat32Array()
 var _damage := PackedFloat32Array()
 var _knock := PackedFloat32Array()
 var _life := PackedFloat32Array()
+var _elem := PackedByteArray()
 var _alt := PackedFloat32Array()
 var _homing := PackedFloat32Array()
 var _spin := PackedFloat32Array()
@@ -146,7 +148,7 @@ func _orient(look_i: int, dir: Vector3, angle: float) -> Basis:
 ## Lance un projectile. `cosmetic` : tir d'un allié rejoué pour l'image (aucun dégât).
 func spawn(origin: Vector3, direction: Vector3, look: int, speed: float, damage: float,
 		pierce: int, knockback: float, homing := 0.0, spin := 0.0, cosmetic := false,
-		lifetime := 2.0, is_crit := false) -> void:
+		lifetime := 2.0, is_crit := false, element := "") -> void:
 	_pos.append(origin)
 	_dir.append(direction.normalized())
 	_speed.append(speed)
@@ -163,6 +165,7 @@ func spawn(origin: Vector3, direction: Vector3, look: int, speed: float, damage:
 	_look.append(look)
 	_cosmetic.append(1 if cosmetic else 0)
 	_crit.append(1 if is_crit else 0)
+	_elem.append(Elements.element_code(element))
 	_hits.append(null)
 	_targets.append(null)
 	_seek.append(0.0)
@@ -186,6 +189,7 @@ func _remove(i: int) -> void:
 		_look[i] = _look[last]
 		_cosmetic[i] = _cosmetic[last]
 		_crit[i] = _crit[last]
+		_elem[i] = _elem[last]
 		_hits[i] = _hits[last]
 		_targets[i] = _targets[last]
 		_seek[i] = _seek[last]
@@ -205,6 +209,7 @@ func _remove(i: int) -> void:
 	_look.resize(last)
 	_cosmetic.resize(last)
 	_crit.resize(last)
+	_elem.resize(last)
 	_hits.resize(last)
 	_targets.resize(last)
 	_seek.resize(last)
@@ -317,7 +322,7 @@ func _collide(i: int, pos: Vector3) -> bool:
 		if hits != null and e in hits:
 			continue
 		if _cosmetic[i] == 0:
-			e.take_damage(_damage[i], _dir[i] * _knock[i], "", _crit[i] == 1)
+			e.take_damage(_damage[i], _dir[i] * _knock[i], Elements.element_from_code(int(_elem[i])), _crit[i] == 1)
 		if _pierce[i] <= 0:
 			return true
 		_pierce[i] -= 1

@@ -25,7 +25,8 @@ const MAPS := [
 		"boss": {"name": "Le Fossoyeur", "model": "Skeleton_Warrior", "weapon": "Skeleton_Axe", "offhand": "",
 			"size": 2.6, "speed": 4.0, "every": 2.6, "summon": "minion",
 			"pattern": ["charge", "slam", "summon", "charge", "slam"],
-			"desc": "Charge, puis abat sa hache : une onde au sol autour de lui. Invoque des sbires."},
+			"desc": "Charge, puis abat sa hache : une onde au sol autour de lui. Invoque des sbires.",
+			"res": {"ice": 0.0, "fire": 0.0, "poison": 0.25, "chaos": 0.0}},
 	},
 	{
 		"id": "crypt", "name": "Crypte noyée",
@@ -47,7 +48,8 @@ const MAPS := [
 		"boss": {"name": "La Noyée", "model": "Skeleton_Mage", "weapon": "Skeleton_Staff", "offhand": "",
 			"size": 2.4, "speed": 3.6, "every": 2.2, "summon": "drowned", "keep_distance": 9.0,
 			"pattern": ["spiral", "submerge", "volley", "summon", "spiral", "submerge"],
-			"desc": "Garde ses distances : spirales d'eau, salves visées, disparaît pour resurgir ailleurs."},
+			"desc": "Garde ses distances : spirales d'eau, salves visées, disparaît pour resurgir ailleurs.",
+			"res": {"ice": 0.25, "fire": 0.5, "poison": 0.0, "chaos": 0.0}},
 	},
 	{
 		"id": "bastion", "name": "Bastion écarlate",
@@ -69,7 +71,8 @@ const MAPS := [
 		"boss": {"name": "Le Bourreau", "model": "Skeleton_Warrior", "weapon": "Skeleton_Blade", "offhand": "Skeleton_Shield_Large_A",
 			"size": 2.7, "speed": 4.2, "every": 2.4, "summon": "charger",
 			"pattern": ["blades", "charge", "slam", "blades", "charge"],
-			"desc": "Fait pleuvoir des lames là où tu te tiens, charge et frappe le sol."},
+			"desc": "Fait pleuvoir des lames là où tu te tiens, charge et frappe le sol.",
+			"res": {"ice": 0.0, "fire": 0.5, "poison": 0.25, "chaos": 0.0}},
 	},
 	{
 		"id": "abyss", "name": "L'Abîme",
@@ -92,7 +95,8 @@ const MAPS := [
 		"boss": {"name": "L'Innommé", "model": "Skeleton_Rogue", "weapon": "Skeleton_Blade", "offhand": "Skeleton_Blade",
 			"size": 2.3, "speed": 5.0, "every": 2.0, "summon": "blinker",
 			"pattern": ["blink", "knives", "charge", "blink", "knives"],
-			"desc": "Surgit dans ton dos et charge aussitôt ; lance des éventails de lames."},
+			"desc": "Surgit dans ton dos et charge aussitôt ; lance des éventails de lames.",
+			"res": {"ice": 0.0, "fire": 0.0, "poison": 0.25, "chaos": 0.75}},
 	},
 	{
 		"id": "ossuary", "name": "Ossuaire des dunes",
@@ -114,7 +118,8 @@ const MAPS := [
 		"boss": {"name": "Le Roi-Charnier", "model": "Skeleton_Minion", "weapon": "Skeleton_Axe", "offhand": "Skeleton_Shield_Large_B",
 			"size": 3.2, "speed": 3.8, "every": 2.3, "summon": "brute",
 			"pattern": ["line", "charge", "slam", "line", "summon"],
-			"desc": "Fait jaillir des lignes d'os du sol jusqu'à toi, charge et frappe : esquive de côté !"},
+			"desc": "Fait jaillir des lignes d'os du sol jusqu'à toi, charge et frappe : esquive de côté !",
+			"res": {"ice": 0.0, "fire": 0.25, "poison": 0.5, "chaos": 0.0}},
 	},
 	{
 		"id": "snow", "name": "Col enneigé",
@@ -137,7 +142,8 @@ const MAPS := [
 		"boss": {"name": "La Reine-Liche", "model": "Skeleton_Mage", "weapon": "Skeleton_Staff", "offhand": "",
 			"size": 2.8, "speed": 3.4, "every": 2.3, "summon": "mage", "keep_distance": 8.0,
 			"pattern": ["volley", "frost", "summon", "nova", "spiral", "frost"],
-			"desc": "Salves de glace, pluie de pics gelés autour de toi, et une nova géante : éloigne-toi d'elle !"},
+			"desc": "Salves de glace, pluie de pics gelés autour de toi, et une nova géante : éloigne-toi d'elle !",
+			"res": {"ice": 0.75, "fire": 0.0, "poison": 0.25, "chaos": 0.25}},
 	},
 ]
 

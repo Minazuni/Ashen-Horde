@@ -254,7 +254,7 @@ func _dmg() -> float:
 	return _weapon.damage * power_mult
 
 
-func _hit_radius(center: Vector3, radius: float, damage: float, push: float) -> int:
+func _hit_radius(center: Vector3, radius: float, damage: float, push: float, element := "") -> int:
 	var hits := 0
 	for enemy in get_tree().get_nodes_in_group("enemies"):
 		var d: Vector3 = enemy.global_position - center
@@ -262,7 +262,7 @@ func _hit_radius(center: Vector3, radius: float, damage: float, push: float) -> 
 		var r: float = radius * area_mult + enemy.get("spacing") * 0.5
 		if d.length() <= r:
 			var n := d.normalized() if d.length() > 0.01 else Vector3.FORWARD
-			enemy.take_damage(damage, n * push)
+			enemy.take_damage(damage, n * push, element)
 			hits += 1
 	return hits
 
@@ -410,7 +410,7 @@ func _meteor_at(at: Vector3, radius: float, mult: float) -> void:
 	var t := rock.create_tween()
 	t.tween_property(rock, "global_position", at + Vector3.UP * 0.5, 0.45).set_ease(Tween.EASE_IN)
 	t.tween_callback(func() -> void:
-		_hit_radius(at, radius, _dmg() * mult, 14.0)
+		_hit_radius(at, radius, _dmg() * mult, 14.0, "fire")
 		_boom(at, radius, Color(1.0, 0.5, 0.15), 0.6, 0.5)
 		_shake(0.45)
 		rock.queue_free())
@@ -446,7 +446,7 @@ func _fire_ring() -> void:
 	for k in 14:
 		_after(0.35 * k, func() -> void:
 			if is_instance_valid(ring):
-				_hit_radius(_player.global_position, radius, _dmg() * 1.2, 3.0))
+				_hit_radius(_player.global_position, radius, _dmg() * 1.2, 3.0, "fire"))
 	_after(5.0, func() -> void:
 		var t := ring.create_tween()
 		t.tween_property(mat, "albedo_color:a", 0.0, 0.3)
@@ -509,7 +509,7 @@ func _slow(center: Vector3, radius: float, factor: float, seconds: float) -> voi
 
 
 ## Frappe les ennemis dans un cône devant le personnage.
-func _hit_cone(reach: float, angle_deg: float, damage: float, push: float) -> void:
+func _hit_cone(reach: float, angle_deg: float, damage: float, push: float, element := "") -> void:
 	var origin := _player.global_position
 	var dir := _forward()
 	var cos_half := cos(deg_to_rad(angle_deg) * 0.5)
@@ -521,7 +521,7 @@ func _hit_cone(reach: float, angle_deg: float, damage: float, push: float) -> vo
 			continue
 		var n := d / dist if dist > 0.01 else dir
 		if n.dot(dir) >= cos_half:
-			enemy.take_damage(damage, n * push)
+			enemy.take_damage(damage, n * push, element)
 
 
 func _main() -> Node:
@@ -739,14 +739,14 @@ func _life_drain() -> void:
 		_after(0.5 * k, func() -> void:
 			if _player.is_dead:
 				return
-			var hits := _hit_radius(_player.global_position, 7.0, _dmg(), 0.0)
+			var hits := _hit_radius(_player.global_position, 7.0, _dmg(), 0.0, "chaos")
 			if hits > 0:
 				_player.heal(minf(hits, 6)))
 
 
 func _grave_chill() -> void:
 	_gesture("Spellcast_Shoot", 2.0)
-	_hit_radius(_player.global_position, 12.0, _dmg() * 2.0, 6.0)
+	_hit_radius(_player.global_position, 12.0, _dmg() * 2.0, 6.0, "ice")
 	_slow(_player.global_position, 12.0, 0.3, 5.0)
 	_boom(_player.global_position, 12.0, Color(0.55, 0.85, 1.0), 0.08, 0.35)
 	_shake(0.3)

@@ -107,6 +107,7 @@ func spawn_boss(info := {}) -> void:
 	boss.attack_every = bd.every
 	boss.summon_kind = bd.summon
 	boss.keep_distance = bd.get("keep_distance", 0.0)
+	boss.res = bd.get("res", {})
 	boss.max_health = (120.0 + 12.0 * _player.level) * def.hp * (1.0 + 0.6 * (Net.player_count() - 1))
 	boss.move_speed = bd.speed * def.speed
 	boss.contact_damage = 25.0 * def.damage

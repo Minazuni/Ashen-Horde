@@ -9,6 +9,7 @@ extends Node
 const RemotePlayer := preload("res://scripts/remote_player.gd")
 const Explosion := preload("res://scripts/explosion.gd")
 const Hazards := preload("res://scripts/hazards.gd")
+const Elements := preload("res://scripts/elements.gd")
 const STATE_INTERVAL := 1.0 / 20.0
 const SNAPSHOT_INTERVAL := 1.0 / 15.0
 
@@ -28,12 +29,14 @@ var _died := PackedInt32Array()
 var _dmg_ids := PackedInt32Array()
 var _dmg_amounts := PackedFloat32Array()
 var _dmg_pushes := PackedVector3Array()
+var _dmg_elems := PackedByteArray()
 var _state_timer := 0.0
 var _snapshot_timer := 0.0
 var _check_timer := 0.0
 var _ui_timer := 0.0
 var _over := false
 var _was_dead := false
+var _allies_box: VBoxContainer
 var _down_label: Label
 var _down_bar: ProgressBar
 
@@ -76,10 +79,11 @@ func _physics_process(delta: float) -> void:
 	if Net.is_host:
 		_host_tick(delta)
 	elif not _dmg_ids.is_empty():
-		Net.damage.rpc_id(1, _dmg_ids, _dmg_amounts, _dmg_pushes)
+		Net.damage.rpc_id(1, _dmg_ids, _dmg_amounts, _dmg_pushes, _dmg_elems)
 		_dmg_ids = PackedInt32Array()
 		_dmg_amounts = PackedFloat32Array()
 		_dmg_pushes = PackedVector3Array()
+		_dmg_elems = PackedByteArray()
 	_revive_tick(delta)
 	if player.is_dead != _was_dead:
 		_was_dead = player.is_dead
@@ -87,7 +91,7 @@ func _physics_process(delta: float) -> void:
 		_down_bar.visible = false
 	_ui_timer -= delta
 	if _ui_timer <= 0.0:
-		_ui_timer = 0.15
+		_ui_timer = 0.25
 		_refresh_allies()
 
 
@@ -204,7 +208,7 @@ func _send_snapshot() -> void:
 	# Position au centimètre et cap en 1/10000 de radian, sur 16 bits chacun :
 	# 8 octets par ennemi au lieu de 16 (l'arène tient dans ±327 m).
 	var data := PackedByteArray()
-	data.resize(enemies.size() * 8)
+	data.resize(enemies.size() * 9)
 	var o := 0
 	for id in enemies.keys():
 		var e = enemies[id]
@@ -217,7 +221,8 @@ func _send_snapshot() -> void:
 		data.encode_s16(o + 2, clampi(roundi(p.y * 100.0), -32768, 32767))
 		data.encode_s16(o + 4, clampi(roundi(p.z * 100.0), -32768, 32767))
 		data.encode_s16(o + 6, roundi(wrapf(e.rotation.y, -PI, PI) * 10000.0))
-		o += 8
+		data.encode_u8(o + 8, e.status_flags)
+		o += 9
 	data.resize(o)
 	var boss_hp := -1.0
 	if is_instance_valid(zones.boss) and zones.boss.health > 0.0:
@@ -226,11 +231,15 @@ func _send_snapshot() -> void:
 
 
 ## Coups portés par les invités : appliqués aux vrais ennemis.
-func on_damage(ids: PackedInt32Array, amounts: PackedFloat32Array, pushes: PackedVector3Array) -> void:
+func on_damage(ids: PackedInt32Array, amounts: PackedFloat32Array, pushes: PackedVector3Array,
+		elems: PackedByteArray) -> void:
 	for i in ids.size():
 		var e = enemies.get(ids[i])
 		if is_instance_valid(e) and e.health > 0.0:
-			e.take_damage(amounts[i], pushes[i])
+			var element := ""
+			if i < elems.size():
+				element = Elements.element_from_code(int(elems[i]))
+			e.take_damage(amounts[i], pushes[i], element)
 
 
 func on_request(sender: int, kind: String, args: Array) -> void:
@@ -263,10 +272,11 @@ func send_event(kind: String, args: Array) -> void:
 
 # ---------- ennemis : invité ----------
 
-func queue_damage(id: int, amount: float, push: Vector3) -> void:
+func queue_damage(id: int, amount: float, push: Vector3, element := "") -> void:
 	_dmg_ids.append(id)
 	_dmg_amounts.append(amount)
 	_dmg_pushes.append(push)
+	_dmg_elems.append(Elements.element_code(element))
 
 
 func on_enemies_spawned(list: Array) -> void:
@@ -288,9 +298,10 @@ func on_snapshot(ids: PackedInt32Array, data: PackedByteArray, world: Array) -> 
 	for i in ids.size():
 		var e = enemies.get(ids[i])
 		if is_instance_valid(e) and e.puppet:
-			var o := i * 8
+			var o := i * 9
 			e.net_pos = Vector3(data.decode_s16(o), data.decode_s16(o + 2), data.decode_s16(o + 4)) * 0.01
 			e.net_yaw = data.decode_s16(o + 6) * 0.0001
+			e.status_flags = data.decode_u8(o + 8)
 	zones.time_left = world[0]
 	if world[2] >= 0.0 and is_instance_valid(zones.boss) and zones.boss.puppet:
 		zones.boss.health = minf(zones.boss.health, world[2])
@@ -428,6 +439,11 @@ func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 0  # sous le HUD : les menus (niveau, pause) passent devant
 	add_child(layer)
+	_allies_box = VBoxContainer.new()
+	_allies_box.position = Vector2(26, 96)
+	_allies_box.add_theme_constant_override("separation", 2)
+	_allies_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_allies_box)
 	_down_label = Label.new()
 	_down_label.text = "À TERRE : un allié doit rester près de toi pour te relever"
 	_down_label.add_theme_font_size_override("font_size", 26)
@@ -462,13 +478,22 @@ func _build_ui() -> void:
 
 
 func _refresh_allies() -> void:
-	# Fiches des alliés dans le HUD (en haut à gauche) : vie, niveau, relève.
-	var cards := []
+	var lines := []
 	for r in remotes.values():
 		if not is_instance_valid(r):
 			continue
 		var c := GameData.get_class_data(r.class_id)
-		cards.append({"name": r.player_name, "class": c.name.split(" ")[0], "color": r.ember,
-			"hp": r.health / maxf(r.max_health, 1.0), "level": r.level, "down": r.is_dead,
-			"revive": r.revive_progress / r.REVIVE_TIME})
-	hud.update_party(cards)
+		var status := "À TERRE" if r.is_dead else "%d %%  ·  niv. %d" % [roundi(r.health / r.max_health * 100.0), r.level]
+		lines.append([("%s  (%s)  %s" % [r.player_name, c.name, status]), r.is_dead, r.ember])
+	while _allies_box.get_child_count() < lines.size():
+		var l := Label.new()
+		l.add_theme_font_size_override("font_size", 14)
+		l.add_theme_color_override("font_outline_color", Color.BLACK)
+		l.add_theme_constant_override("outline_size", 4)
+		_allies_box.add_child(l)
+	for i in _allies_box.get_child_count():
+		var l: Label = _allies_box.get_child(i)
+		l.visible = i < lines.size()
+		if l.visible:
+			l.text = lines[i][0]
+			l.add_theme_color_override("font_color", Color(1.0, 0.35, 0.3) if lines[i][1] else lines[i][2].lerp(Color.WHITE, 0.4))
