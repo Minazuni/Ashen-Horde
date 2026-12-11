@@ -61,6 +61,7 @@ var _anim
 const VatPlayer := preload("res://scripts/autoload/vat.gd").Player
 const Creatures := preload("res://scripts/creatures.gd")
 const Elements := preload("res://scripts/elements.gd")
+const Gear := preload("res://scripts/gear.gd")
 var _vat := false
 var _vat_base := Transform3D.IDENTITY
 var _model_node: Node3D
@@ -218,11 +219,24 @@ func take_damage(amount: float, knockback := Vector3.ZERO, element := "", is_cri
 	if health <= 0.0:
 		return
 	if puppet:
-		_puppet_hit(amount, knockback, element)
+		## Invité : applique ses propres bonus avant d'envoyer à l'hôte.
+		var local_amount := amount
+		if element != "" and Elements.damage_bonus.has(element):
+			local_amount *= 1.0 + float(Elements.damage_bonus[element]) / 100.0
+		if element != "" and Elements.pen.has(element) and not resist.is_empty() and resist.has(element):
+			var res_val: float = float(resist[element])
+			if res_val > 0.0:
+				local_amount *= Elements.res_mult(maxf(res_val - float(Elements.pen[element]) / 100.0, 0.0), element) / Elements.res_mult(res_val, element)
+		_puppet_hit(local_amount, knockback, element)
 		return
 	var res := 0.0
 	if element != "" and not resist.is_empty():
 		res = float(resist.get(element, 0.0))
+	if not Elements.remote_hit:
+		if element != "" and Elements.damage_bonus.has(element):
+			amount *= 1.0 + float(Elements.damage_bonus[element]) / 100.0
+		if element != "" and Elements.pen.has(element) and res > 0.0:
+			res = maxf(res - float(Elements.pen[element]) / 100.0, 0.0)
 	var final_amount: float = amount * Elements.res_mult(res, element)
 	if status_crack > 0:
 		final_amount *= 1.0 + 0.03 * status_crack
@@ -272,6 +286,14 @@ func _drop_gem() -> void:
 		pickup.kind = Pickup.random_kind()
 		pickup.position = Terrain.on_ground(global_position + Vector3(0.6, 0.0, 0.0))
 		get_tree().current_scene.add_child.call_deferred(pickup)
+	# Élite : 4 % de pièce commune pour le joueur local.
+	if has_meta("elite") and randf() < 0.04 and not is_guardian():
+		var slot: String = ["weapon", "armor", "talisman"][randi() % 3]
+		var piece: Dictionary = Gear.generate_piece("common", slot, 1, "", 0)
+		var msg := GameData.add_gear(piece)
+		var scene := get_tree().current_scene
+		if scene and scene.get("_hud"):
+			scene._hud.show_toast("Butin d'élite : %s" % msg)
 
 
 ## Recul, flash blanc et chiffre de dégâts.

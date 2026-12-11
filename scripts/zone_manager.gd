@@ -165,6 +165,11 @@ func _on_boss_died(dead: Node3D) -> void:
 		var a := TAU * i / kinds.size()
 		p.position = Terrain.on_ground(pos + Vector3(cos(a), 0.0, sin(a)) * 3.2)
 		get_parent().add_child.call_deferred(p)
+	# Coffre d'objet porté, ramassé localement.
+	var chest := Pickup.new()
+	chest.kind = "gear_chest"
+	chest.position = Terrain.on_ground(pos + Vector3(0.8, 0.0, 0.8))
+	get_parent().add_child.call_deferred(chest)
 	_portal = Portal.new()
 	_portal.position = pos
 	_portal.entered.connect(_enter_portal)

@@ -232,6 +232,7 @@ func _send_snapshot() -> void:
 ## Coups portés par les invités : appliqués aux vrais ennemis.
 func on_damage(ids: PackedInt32Array, amounts: PackedFloat32Array, pushes: PackedVector3Array,
 		elems: PackedByteArray) -> void:
+	Elements.remote_hit = true
 	for i in ids.size():
 		var e = enemies.get(ids[i])
 		if is_instance_valid(e) and e.health > 0.0:
@@ -239,6 +240,7 @@ func on_damage(ids: PackedInt32Array, amounts: PackedFloat32Array, pushes: Packe
 			if i < elems.size():
 				element = Elements.element_from_code(int(elems[i]))
 			e.take_damage(amounts[i], pushes[i], element)
+	Elements.remote_hit = false
 
 
 func on_request(sender: int, kind: String, args: Array) -> void:

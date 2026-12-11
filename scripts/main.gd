@@ -16,6 +16,8 @@ const ProjectileSystem := preload("res://scripts/projectile_system.gd")
 const EnemyScript := preload("res://scripts/enemy.gd")
 const EnemyRenderer := preload("res://scripts/enemy_renderer.gd")
 const Braises := preload("res://scripts/braises.gd")
+const Gear := preload("res://scripts/gear.gd")
+const Elements := preload("res://scripts/elements.gd")
 const BUFF_DURATION := 8.0
 const HEART_HEAL := 30.0
 const BOMB_RADIUS := 8.0
@@ -103,6 +105,9 @@ func _ready() -> void:
 	if forced != "":
 		GameData.selected_class = forced
 	_apply_class(GameData.get_class_data(GameData.selected_class))
+	Elements.damage_bonus = {}
+	Elements.pen = {}
+	_apply_gear()
 	EnemyScript.reset_resist_seen()
 	# Effets de fusion portés par des variables statiques : remis à zéro à chaque partie.
 	EnemyScript.guillotine_rank = -1
@@ -116,6 +121,10 @@ func _ready() -> void:
 	banishes = GameData.relic()["banish"]
 	# Attaque manuelle (clic / maintien), sauf option « automatique » ou test automatique.
 	_weapon.manual = not GameData.data.get("auto_attack", false) and OS.get_cmdline_user_args().is_empty()
+	# Tests : --gear=<n> génère n pièces en mémoire et en applique deux de familles différentes.
+	var gear_count := int(Bench.arg_value("gear", ""))
+	if gear_count > 0:
+		_test_gear(gear_count)
 	# Tests : --element=<id> force l'élément de l'arme du joueur.
 	var forced_element := Bench.arg_value("element", "")
 	if forced_element != "":
@@ -191,6 +200,62 @@ func _ready() -> void:
 	if "--smoke-test" in OS.get_cmdline_user_args():
 		_smoke_test = true
 		_run_smoke_test()
+
+
+## Applique les objets portés : affixes comme augments invisibles, élémentaires dans
+## Elements.damage_bonus / pen, et légendaires via legendaries.gd si présent.
+func _apply_gear() -> void:
+	Elements.damage_bonus.clear()
+	Elements.pen.clear()
+	var class_id := GameData.selected_class
+	var equipped := GameData.gear_equipped(class_id)
+	for piece in equipped:
+		if piece.is_empty():
+			continue
+		for affix in piece.get("affixes", []):
+			var upgrade_id: String = affix.get("upgrade", "")
+			if upgrade_id != "":
+				var option := {
+					"id": upgrade_id, "amount": float(affix.get("value", 0.0)),
+					"rarity": "bronze", "rarity_name": "Bronze",
+					"color": Color(0.85, 0.55, 0.32), "diamond": false,
+				}
+				option["amount"] *= 1.0 + 0.05 * (int(piece.get("level", 1)) - 1)
+				Upgrades.apply(option, _player, _weapon, self)
+			elif affix.get("element", "") != "":
+				var element: String = affix.get("element", "")
+				var value: float = float(affix.get("value", 0.0)) * (1.0 + 0.05 * (int(piece.get("level", 1)) - 1))
+				if affix.get("pen", false):
+					Elements.pen[element] = float(Elements.pen.get(element, 0.0)) + value
+				else:
+					Elements.damage_bonus[element] = float(Elements.damage_bonus.get(element, 0.0)) + value
+	# Légendaires : chargement dynamique du fichier s'il existe.
+	if ResourceLoader.exists("res://scripts/legendaries.gd"):
+		var L: Script = load("res://scripts/legendaries.gd")
+		for piece in equipped:
+			if piece.is_empty() or piece.get("rarity", "") != "legendary":
+				continue
+			L.apply(str(piece.get("base", "")), self)
+
+
+## Test --gear : crée n pièces aléatoires, en équipe deux de familles différentes.
+func _test_gear(n: int) -> void:
+	for i in n:
+		var slot = ["weapon", "armor", "talisman"][i % 3]
+		var rarity := "rare" if i % 2 == 1 else "common"
+		var piece: Dictionary = Gear.generate_piece(rarity, slot, 1, "", GameData.run_braises.size())
+		GameData.add_gear(piece)
+	# Équipe deux pièces de familles différentes pour la partie.
+	var first_slot := ""
+	var second_slot := ""
+	for piece in GameData.gear_collection():
+		if first_slot == "" and second_slot == "":
+			first_slot = piece.get("slot", "")
+			GameData.set_gear_equipped(GameData.selected_class, 0, int(piece.get("uid", 0)))
+		elif second_slot == "" and piece.get("slot", "") != first_slot:
+			second_slot = piece.get("slot", "")
+			GameData.set_gear_equipped(GameData.selected_class, 1, int(piece.get("uid", 0)))
+			break
 
 
 func _apply_class(c: Dictionary) -> void:
@@ -592,6 +657,8 @@ func apply_pickup(kind: String) -> void:
 	var info: Dictionary = Pickup.KINDS.get(kind, {})
 	var color: Color = info.get("color", Color.WHITE)
 	match kind:
+		"gear_chest":
+			_open_gear_chest()
 		"heart":
 			_player.heal(HEART_HEAL)
 			_hud.show_pickup("Cœur  ·  +%d PV" % HEART_HEAL, color)
@@ -612,6 +679,38 @@ func apply_pickup(kind: String) -> void:
 			buffs["bow"] = BUFF_DURATION
 			_weapon.fire_rate_multiplier = 2.0
 			_hud.show_pickup("Arc  ·  cadence x2 pendant %d s" % BUFF_DURATION, color)
+
+
+## Ouvre le coffre de gardien : génère une pièce commune ou rare selon la zone et
+## les Braises, l'ajoute à la collection et affiche un toast.
+func _open_gear_chest() -> void:
+	var zone = _zones.zone
+	var braises_count := GameData.run_braises.size()
+	var rare_chance = 0.25 + 0.10 * (zone - 1) + 0.05 * braises_count
+	var rarity := "rare" if randf() < rare_chance else "common"
+	var slot: String = ["weapon", "armor", "talisman"][randi() % 3]
+	# Légendaire (si legendaries.gd existe) : 3 % + 1 % par zone.
+	if ResourceLoader.exists("res://scripts/legendaries.gd"):
+		var L: Script = load("res://scripts/legendaries.gd")
+		var leg_chance = 0.03 + 0.01 * (zone - 1)
+		if randf() < leg_chance:
+			var legs: Array = L.LIST.filter(func(l): return l.cls == "" or l.cls == GameData.selected_class)
+			if not legs.is_empty():
+				var leg: Dictionary = legs[randi() % legs.size()]
+				var piece := {
+					"uid": 0, "base": leg.id, "name": leg.name, "rarity": "legendary",
+					"slot": leg.slot, "level": 1, "reforged": -1,
+					"affixes": Gear.roll_legendary_affixes(leg.slot, braises_count),
+					"cls": leg.cls,
+				}
+				var msg := GameData.add_gear(piece)
+				_hud.show_toast("Coffre de gardien : %s" % msg)
+				Sound.play("pickup")
+				return
+	var piece: Dictionary = Gear.generate_piece(rarity, slot, 1, "", braises_count)
+	var msg := GameData.add_gear(piece)
+	_hud.show_toast("Coffre de gardien : %s" % msg)
+	Sound.play("pickup")
 
 
 ## Dégâts à tous les ennemis (gardiens compris) dans un rayon autour du joueur.
@@ -785,6 +884,40 @@ func _smoke_test_zones() -> void:
 	await get_tree().create_timer(3.0).timeout
 	_fusion_smoke_ok = _weapon.frenzy_rank >= 0 and ProjectileSystem.steel_storm_rank >= 0 		and fusions.has("f_frenzy") and fusions.has("f_steel_storm")
 	print("SMOKE fusion ok=%s" % _fusion_smoke_ok)
+	# Objets portés : génère 30 communes et 30 rares, vérifie les bornes.
+	var gear_ok := true
+	var saved_gear: Array = GameData.data.get("gear", []).duplicate(true)
+	var saved_equipped: Dictionary = GameData.data.get("gear_equipped", {}).duplicate(true)
+	var saved_next_uid: int = int(GameData.data.get("gear_next_uid", 1))
+	GameData.data["gear"] = []
+	GameData.data["gear_equipped"] = {}
+	for i in 30:
+		var slot = ["weapon", "armor", "talisman"][i % 3]
+		var rarity := "rare" if i % 2 == 1 else "common"
+		var piece: Dictionary = Gear.generate_piece(rarity, slot, 1, "", GameData.run_braises.size())
+		GameData.add_gear(piece)
+		for affix in piece.get("affixes", []):
+			var def: Dictionary = Gear.affix_by_id(affix.get("id", ""))
+			var max_allowed: float = def.max
+			if affix.get("greater", false):
+				max_allowed *= 1.5
+			if float(affix.get("value", 0.0)) > max_allowed + 0.001:
+				gear_ok = false
+			if affix.get("greater", false) and piece.get("rarity", "") == "common":
+				gear_ok = false
+	for piece in GameData.gear_collection():
+		if piece.get("rarity", "") == "rare":
+			var has_cost := false
+			for affix in piece.get("affixes", []):
+				if float(affix.get("value", 0.0)) < 0.0:
+					has_cost = true
+			if has_cost and piece.get("affixes", []).size() != 2:
+				gear_ok = false
+	print("SMOKE gear ok=%s" % gear_ok)
+	GameData.data["gear"] = saved_gear
+	GameData.data["gear_equipped"] = saved_equipped
+	GameData.data["gear_next_uid"] = saved_next_uid
+
 	# Charge maximale : rythme d'apparition au plus haut pendant 8 s.
 	_player._invulnerable_time = 999.0
 	_spawner.elapsed = 900.0

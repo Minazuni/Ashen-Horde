@@ -5,7 +5,7 @@ extends Node
 const SAVE_PATH := "user://save.json"
 ## Version du format de la sauvegarde. À incrémenter quand une clé est renommée ou
 ## change de sens, en ajoutant l'étape correspondante dans `_migrate`.
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2
 ## Version lisible du jeu (affichée en cas de refus réseau). À changer à chaque mise à
 ## jour publiée qui touche au contenu ou au réseau (voir aussi Net.NET_VERSION).
 const GAME_VERSION := "0.6.0"
@@ -21,6 +21,7 @@ const Equipment := preload("res://scripts/equipment.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const Contracts := preload("res://scripts/contracts.gd")
 const Braises := preload("res://scripts/braises.gd")
+const Gear := preload("res://scripts/gear.gd")
 
 ## Classes jouables. `challenge` : id du défi qui la débloque ("" = dès le départ).
 const CLASSES := [
@@ -153,7 +154,8 @@ const DIAMOND_NAMES := {
 var data := {"save_version": SAVE_VERSION, "completed": [], "total_kills": 0, "best_time": 0.0, "best_level": 1, "best_zone": 1,
 	"best_combo": 0, "total_bosses": 0, "runs": 0, "graphics": 3,
 	"equipment": "flask", "skill_choice": {}, "music_volume": 0.7, "sfx_volume": 0.8,
-	"ashes": 0, "ashes_total": 0, "bosses_seen": [], "contracts": [], "braises": [], "contract_reject_day": ""}
+	"ashes": 0, "ashes_total": 0, "bosses_seen": [], "contracts": [], "braises": [], "contract_reject_day": "",
+	"gear": [], "gear_equipped": {}, "gear_next_uid": 1, "resources": {}}
 var selected_class := "knight"
 ## Braises actives pour la partie en cours (ids de Braises.LIST).
 var run_braises: Array = []
@@ -312,6 +314,17 @@ func _migrate(d: Dictionary, from: int) -> void:
 		match v:
 			0:
 				pass  # 0 -> 1 : seul le numéro de version apparaît.
+			1:
+				# 1 -> 2 : collection d'objets portés, équipement par classe,
+				# ressources rares, prochain identifiant de pièce.
+				if not d.has("gear"):
+					d["gear"] = []
+				if not d.has("gear_equipped"):
+					d["gear_equipped"] = {}
+				if not d.has("gear_next_uid"):
+					d["gear_next_uid"] = 1
+				if not d.has("resources"):
+					d["resources"] = {}
 	d.save_version = SAVE_VERSION
 
 
@@ -553,6 +566,214 @@ func reject_contract(index: int) -> bool:
 	return true
 
 
+## ---------- Objets portés (collection, forge) ----------
+
+## Collection complète.
+func gear_collection() -> Array:
+	var list: Array = data.get("gear", [])
+	if not list is Array:
+		list = []
+		data["gear"] = list
+	return list
+
+
+## Retrouve une pièce par uid, {} si introuvable.
+func gear_by_uid(uid: int) -> Dictionary:
+	for piece in gear_collection():
+		if int(piece.get("uid", 0)) == uid:
+			return piece
+	return {}
+
+
+## Pièces équipées pour une classe (deux, éventuellement vides).
+func gear_equipped(class_id: String) -> Array:
+	var all: Dictionary = data.get("gear_equipped", {})
+	if not all is Dictionary:
+		all = {}
+		data["gear_equipped"] = all
+	var equipped: Array = all.get(class_id, [])
+	if equipped.size() != 2:
+		equipped = []
+		if equipped.size() < 2:
+			equipped.append({})
+		if equipped.size() < 2:
+			equipped.append({})
+		all[class_id] = equipped
+		data["gear_equipped"] = all
+	return [gear_by_uid(int(equipped[0].get("uid", 0))), gear_by_uid(int(equipped[1].get("uid", 0)))]
+
+
+## Équipe une pièce à l'emplacement `index` (0 ou 1) pour une classe.
+## Vérifie qu'on ne porte pas deux pièces de même famille, ni un légendaire d'une
+## autre classe. `uid` = 0 signifie « Aucun ».
+func set_gear_equipped(class_id: String, index: int, uid: int) -> void:
+	if index < 0 or index > 1:
+		return
+	var piece := gear_by_uid(uid)
+	if uid != 0 and piece.is_empty():
+		return
+	# Légendaire d'une autre classe interdit.
+	if not piece.is_empty() and piece.get("rarity", "") == "legendary":
+		var cls: String = piece.get("cls", "")
+		if cls != "" and cls != class_id:
+			return
+	var all: Dictionary = data.get("gear_equipped", {})
+	if not all is Dictionary:
+		all = {}
+	var equipped: Array = all.get(class_id, [])
+	if equipped.size() != 2:
+		equipped = []
+		equipped.append({})
+		equipped.append({})
+	# Vérifie la famille sur l'autre emplacement.
+	if not piece.is_empty():
+		var other_index := 1 - index
+		var other := gear_by_uid(int(equipped[other_index].get("uid", 0)))
+		if not other.is_empty() and other.get("slot", "") == piece.get("slot", ""):
+			return
+	equipped[index] = {"uid": uid}
+	all[class_id] = equipped
+	data["gear_equipped"] = all
+	save_data()
+
+
+## Ajoute une pièce à la collection et renvoie un message pour le toast.
+## Gère doublons communs, plafond de 60 et récupération automatique.
+func add_gear(piece: Dictionary) -> String:
+	piece = piece.duplicate(true)
+	if piece.get("uid", 0) == 0:
+		piece["uid"] = int(data.get("gear_next_uid", 1))
+		data["gear_next_uid"] = int(data.get("gear_next_uid", 1)) + 1
+	var list := gear_collection()
+	if piece.rarity == "common":
+		for i in list.size():
+			var p: Dictionary = list[i]
+			if p.get("base", "") == piece.get("base", "") and p.get("rarity", "") == "common":
+				if int(p.get("level", 1)) < 5:
+					p["level"] = int(p.get("level", 1)) + 1
+					list[i] = p
+					data["gear"] = list
+					return "Doublon : %s monte au niveau %d" % [Gear.display_name(p), int(p["level"])]
+				else:
+					data.ashes = int(data.ashes) + 10
+					data.ashes_total = int(data.ashes_total) + 10
+					save_data()
+					return "Doublon au niveau 5 : +10 Cendres"
+	list.append(piece)
+	data["gear"] = list
+	# Plafond de 60 : on récupère la plus faible de la même famille.
+	if list.size() > 60:
+		var slot: String = piece.get("slot", "")
+		var worst_uid := -1
+		var worst_score := INF
+		for p in list:
+			if p.get("slot", "") == slot:
+				var score := _gear_score(p)
+				if score < worst_score:
+					worst_score = score
+					worst_uid = int(p.get("uid", 0))
+		if worst_uid != -1:
+			for i in range(list.size() - 1, -1, -1):
+				if int(list[i].get("uid", 0)) == worst_uid:
+					var salvaged: Dictionary = list[i]
+					list.remove_at(i)
+					data["gear"] = list
+					var gain := _salvage_value(salvaged)
+					data.ashes = int(data.ashes) + gain
+					data.ashes_total = int(data.ashes_total) + gain
+					break
+	return "Nouvelle pièce : %s" % Gear.display_name(piece)
+
+
+## Score interne pour déterminer la pièce la plus faible à récupérer.
+func _gear_score(piece: Dictionary) -> float:
+	var rarity_factor = {"common": 1.0, "rare": 2.0, "legendary": 4.0}.get(piece.get("rarity", ""), 1.0)
+	return rarity_factor * float(piece.get("level", 1))
+
+
+## Valeur de récupération d'une pièce (Cendres).
+func _salvage_value(piece: Dictionary) -> int:
+	var base_val = {"common": 10, "rare": 25, "legendary": 60}.get(piece.get("rarity", ""), 10)
+	var total = base_val * int(piece.get("level", 1))
+	return total
+
+
+## Tremper : niveau +1 (max 5). Coût 40 × niveau.
+func forge_temper(uid: int) -> bool:
+	var piece := gear_by_uid(uid)
+	if piece.is_empty() or int(piece.get("level", 1)) >= 5:
+		return false
+	var cost := 40 * int(piece.get("level", 1))
+	if not spend_ashes(cost):
+		return false
+	piece["level"] = int(piece.get("level", 1)) + 1
+	# 3 % qu'un affixe normal non retaillé devienne majeur.
+	for i in piece.get("affixes", []).size():
+		var affix: Dictionary = piece["affixes"][i]
+		if not affix.get("greater", false) and i != int(piece.get("reforged", -1)):
+			if randf() < 0.03:
+				affix["greater"] = true
+	return true
+
+
+## Retailler : relance la valeur d'un affixe (toujours le même ensuite).
+func forge_reforge(uid: int, affix_index: int) -> bool:
+	var piece := gear_by_uid(uid)
+	if piece.is_empty():
+		return false
+	var affixes: Array = piece.get("affixes", [])
+	if affix_index < 0 or affix_index >= affixes.size():
+		return false
+	if int(piece.get("reforged", -1)) >= 0 and int(piece.get("reforged", -1)) != affix_index:
+		return false
+	var resource_id: String = Gear.most_abundant_resource(data.get("resources", {}))
+	if resource_id == "":
+		return false
+	if not spend_ashes(60):
+		return false
+	# Consomme une ressource.
+	data["resources"][resource_id] = int(data["resources"].get(resource_id, 0)) - 1
+	if int(data["resources"][resource_id]) <= 0:
+		data["resources"].erase(resource_id)
+	# Relance la valeur (jamais majeur).
+	var affix: Dictionary = affixes[affix_index]
+	var def := Gear.affix_by_id(affix.get("id", ""))
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var new_value: float = Gear.roll_affix_value(def, rng, false)
+	affix["value"] = new_value
+	affix["greater"] = false
+	piece["reforged"] = affix_index
+	piece["affixes"] = affixes
+	return true
+
+
+## Récupérer : détruit la pièce, rend des Cendres et parfois une ressource rare.
+func forge_salvage(uid: int) -> bool:
+	var piece := gear_by_uid(uid)
+	if piece.is_empty():
+		return false
+	var gain := _salvage_value(piece)
+	data.ashes = int(data.ashes) + gain
+	data.ashes_total = int(data.ashes_total) + gain
+	# Une ressource rare si la pièce possède un affixe majeur.
+	for affix in piece.get("affixes", []):
+		if affix.get("greater", false):
+			data.resources["gear_scrap"] = int(data.resources.get("gear_scrap", 0)) + 1
+			break
+	# Retire de la collection et des équipements.
+	var list := gear_collection()
+	list.erase(piece)
+	data["gear"] = list
+	for class_id in data.get("gear_equipped", {}).keys():
+		var equipped: Array = data["gear_equipped"][class_id]
+		for i in equipped.size():
+			if int(equipped[i].get("uid", 0)) == uid:
+				equipped[i] = {"uid": 0}
+	save_data()
+	return true
+
+
 ## Enregistre une partie terminée et renvoie les défis accomplis à cette occasion.
 func end_run(run: Dictionary) -> Array:
 	var newly := check_challenges(run)
@@ -603,6 +824,20 @@ func end_run(run: Dictionary) -> Array:
 	data.best_zone = maxi(int(data.best_zone), int(run.get("zone", 1)))
 	data.best_combo = maxi(int(data.best_combo), int(run.get("combo", 0)))
 	data.total_bosses = int(data.total_bosses) + int(run.get("bosses", 0))
+	# Ressources de gardiens : 30 % (60 % première fois).
+	var resource_gains: Array = []
+	if run.has("boss_names"):
+		for boss_name in run["boss_names"]:
+			var res_id: String = Gear.BOSS_RESOURCES_BY_NAME.get(boss_name, "")
+			if res_id == "":
+				continue
+			var first_time: bool = not data.bosses_seen.has(boss_name)
+			var chance := 0.6 if first_time else 0.3
+			if randf() < chance:
+				data.resources[res_id] = int(data.resources.get(res_id, 0)) + 1
+				resource_gains.append({"id": res_id, "name": Gear.RESOURCES.filter(func(r): return r.id == res_id)[0].name})
+	if not resource_gains.is_empty():
+		last_ash_gain["resources"] = resource_gains
 	# Défis comptés sur les parties terminées (nombre de parties).
 	newly.append_array(check_challenges())
 	save_data()

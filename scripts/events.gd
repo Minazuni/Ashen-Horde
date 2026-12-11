@@ -7,6 +7,7 @@ const Terrain := preload("res://scripts/terrain.gd")
 const Pickup := preload("res://scripts/pickup.gd")
 const GEM_SCENE := preload("res://scenes/xp_gem.tscn")
 const Explosion := preload("res://scripts/explosion.gd")
+const Gear := preload("res://scripts/gear.gd")
 
 const EVENTS := [
 	{"id": "elite", "name": "Élite porte-relique", "weight": 3, "min_zone": 1,
@@ -307,6 +308,7 @@ func _start_elite() -> void:
 	enemy.health = enemy.max_health
 	enemy.scale = Vector3.ONE * 1.5
 	enemy.set_meta("relic_elite", true)
+	enemy.set_meta("elite", true)
 	enemy.behavior = "fleer"
 	event_data["elite_contact"] = enemy.contact_damage
 	enemy.contact_damage = 0.0
@@ -390,6 +392,10 @@ func _give_elite_reward() -> void:
 	GameData.run_contract_gains.append(["Élite porte-relique", reward])
 	GameData.data.ashes += reward
 	GameData.data.ashes_total += reward
+	# Pièce rare en récompense.
+	var slot: String = Gear.SLOTS[randi() % 3]
+	var piece: Dictionary = Gear.generate_piece("rare", slot, 1, "", GameData.run_braises.size())
+	main._hud.show_toast("Élite vaincue : %s" % GameData.add_gear(piece))
 	var pos: Vector3 = event_data.get("death_pos", event_data["pos"])
 	for i in 2:
 		var p := Pickup.new()

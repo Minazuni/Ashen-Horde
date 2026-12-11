@@ -317,11 +317,23 @@ func take_damage(amount: float, knockback := Vector3.ZERO, element := "", _is_cr
 	if health <= 0.0:
 		return
 	if puppet:
-		_puppet_hit(amount, knockback, element)
+		var local_amount := amount
+		if element != "" and Elements.damage_bonus.has(element):
+			local_amount *= 1.0 + float(Elements.damage_bonus[element]) / 100.0
+		if element != "" and Elements.pen.has(element) and not resist.is_empty() and resist.has(element):
+			var res_val: float = float(resist[element])
+			if res_val > 0.0:
+				local_amount *= Elements.res_mult(maxf(res_val - float(Elements.pen[element]) / 100.0, 0.0), element) / Elements.res_mult(res_val, element)
+		_puppet_hit(local_amount, knockback, element)
 		return
 	var res_value := 0.0
 	if element != "":
 		res_value = maxf(0.0, float(resist.get(element, 0.0)))  # jamais négative
+	if not Elements.remote_hit:
+		if element != "" and Elements.damage_bonus.has(element):
+			amount *= 1.0 + float(Elements.damage_bonus[element]) / 100.0
+		if element != "" and Elements.pen.has(element) and res_value > 0.0:
+			res_value = maxf(res_value - float(Elements.pen[element]) / 100.0, 0.0)
 	var final_amount: float = amount * Elements.res_mult(res_value, element)
 	if status_crack > 0:
 		final_amount *= 1.0 + 0.03 * status_crack

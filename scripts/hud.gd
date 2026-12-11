@@ -211,6 +211,12 @@ func _build_death_menu(elapsed: float, kills: int, level: int, unlocked: Array, 
 			var d_line := _label("Diamant débloqué : %s" % diamond_name, 18, Color(0.6, 0.9, 1.0))
 			d_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			box.add_child(d_line)
+	# Ressources rares gagnées.
+	if ashes.has("resources"):
+		for res_info in ashes["resources"]:
+			var r_line := _label("Ressource : %s" % res_info.name, 16, Color(0.8, 0.7, 1.0))
+			r_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			box.add_child(r_line)
 
 	for class_name_text in unlocked:
 		var l := _label("Débloqué — %s" % class_name_text, 20, GOLD)

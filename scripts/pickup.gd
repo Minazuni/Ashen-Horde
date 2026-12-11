@@ -9,6 +9,7 @@ const KINDS := {
 	"bomb": {"name": "Bombe", "color": Color(1.0, 0.5, 0.15), "weight": 20},
 	"boots": {"name": "Bottes", "color": Color(0.45, 1.0, 0.5), "weight": 17},
 	"bow": {"name": "Arc", "color": Color(1.0, 0.8, 0.35), "weight": 18},
+	"gear_chest": {"name": "Coffre", "color": Color(1.0, 0.85, 0.3), "weight": 0},
 }
 const LIFETIME := 30.0
 const PICKUP_DISTANCE := 1.4
@@ -45,6 +46,7 @@ func _ready() -> void:
 		"bomb": _build_bomb(color)
 		"boots": _build_boots(color)
 		"bow": _build_bow(color)
+		"gear_chest": _build_gear_chest(color)
 
 	# Anneau lumineux au sol pour repérer l'objet de loin.
 	var ring := TorusMesh.new()
@@ -141,6 +143,18 @@ func _build_boots(color: Color) -> void:
 		var band := BoxMesh.new()
 		band.size = Vector3(0.16, 0.05, 0.18)
 		_add_mesh(_model, band, trim, Vector3(side * 0.12, 0.2, 0))
+
+
+func _build_gear_chest(color: Color) -> void:
+	var base := BoxMesh.new()
+	base.size = Vector3(0.5, 0.3, 0.4)
+	_add_mesh(_model, base, _solid_mat(Color(0.5, 0.4, 0.25), 0.6), Vector3(0, -0.1, 0))
+	var lid := BoxMesh.new()
+	lid.size = Vector3(0.54, 0.15, 0.44)
+	_add_mesh(_model, lid, _glow_mat(color, 1.5), Vector3(0, 0.12, 0))
+	var band := BoxMesh.new()
+	band.size = Vector3(0.56, 0.06, 0.46)
+	_add_mesh(_model, band, _glow_mat(color, 3.0), Vector3(0, 0.0, 0))
 
 
 func _build_bow(color: Color) -> void:

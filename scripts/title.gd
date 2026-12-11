@@ -7,6 +7,7 @@ const SettingsMenu := preload("res://scripts/settings_menu.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const Contracts := preload("res://scripts/contracts.gd")
 const Braises := preload("res://scripts/braises.gd")
+const Gear := preload("res://scripts/gear.gd")
 var _settings: Control
 const GAME_SCENE := "res://scenes/main.tscn"
 const CharacterModel := preload("res://scripts/character_model.gd")
@@ -53,6 +54,14 @@ var _relic_content: VBoxContainer
 var _relic_balance: Label
 var _contracts_view: Control
 var _contracts_content: VBoxContainer
+## Vue de choix d'un objet porté (appelée depuis la fiche de classe).
+var _gear_picker_view: Control
+var _gear_picker_content: VBoxContainer
+var _gear_pick_index := 0
+## Vue Forge (taverne).
+var _forge_view: Control
+var _forge_content: VBoxContainer
+var _salvage_confirm_uid := -1
 
 @onready var _camera: Camera3D = $Camera3D
 @onready var _knight: Node3D = $Knight
@@ -72,6 +81,8 @@ func _ready() -> void:
 	_relic_view = _build_relic_view()
 	_contracts_view = _build_contracts_view()
 	_braises_view = _build_braises_view()
+	_gear_picker_view = _build_gear_picker_view()
+	_forge_view = _build_forge_view()
 	_mp_view = _build_mp_view()
 	_settings = SettingsMenu.new()
 	_ui.add_child(_settings)
@@ -121,7 +132,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _show(view: Control) -> void:
-	for v in [_main_view, _class_view, _challenge_view, _codex_view, _tavern_view, _relic_view, _mp_view, _braises_view, _contracts_view]:
+	for v in [_main_view, _class_view, _challenge_view, _codex_view, _tavern_view, _relic_view, _mp_view, _braises_view, _contracts_view, _gear_picker_view, _forge_view]:
 		v.visible = v == view
 	if view == _class_view:
 		# Ouvre sur la dernière classe jouée (et met son bouton en focus).
@@ -140,6 +151,10 @@ func _show(view: Control) -> void:
 		_refresh_contracts_view()
 	if view == _braises_view:
 		_refresh_braises_view()
+	if view == _gear_picker_view:
+		_refresh_gear_picker_view()
+	if view == _forge_view:
+		_refresh_forge_view()
 	var first := _first_button(view)
 	if first:
 		first.grab_focus()
@@ -572,7 +587,7 @@ func _inspect(class_id: String) -> void:
 
 
 	# Équipement rechargeable (commun à toutes les classes).
-	_inspect_box.add_child(_section("Équipement  [F]"))
+	_inspect_box.add_child(_section("Objet  [F]"))
 	_inspect_box.add_child(_wrapped("Un objet à recharge, utilisable avec F. Les défis en débloquent d'autres.", 13, UI.BONE_DIM))
 	var items := []
 	var chosen_item := GameData.selected_equipment()
@@ -596,6 +611,19 @@ func _inspect(class_id: String) -> void:
 				for j in items.size():
 					var other: Dictionary = GameData.Equipment.ITEMS[j]
 					_style_choice(items[j], j == index, not GameData.is_item_unlocked(other.id)))
+
+	# Objets portés (deux emplacements).
+	_inspect_box.add_child(_section("Objets portés"))
+	_inspect_box.add_child(_wrapped("Choisis deux pièces de familles différentes (arme, armure, talisman).", 13, UI.BONE_DIM))
+	var gear_equipped := GameData.gear_equipped(class_id)
+	for slot_index in range(2):
+		var piece: Dictionary = gear_equipped[slot_index]
+		var label_text := "Objet porté %d : %s" % [slot_index + 1, "Aucun" if piece.is_empty() else Gear.display_name(piece)]
+		var slot_btn := UI.button(label_text, Vector2(0, 40))
+		slot_btn.pressed.connect(func() -> void:
+			_gear_pick_index = slot_index
+			_show(_gear_picker_view))
+		_footer_box.add_child(slot_btn)
 
 	# Choix des Braises en solo (au-dessus du bouton Jouer).
 	if not Net.active:
@@ -785,6 +813,10 @@ func _build_tavern_view() -> Control:
 			card.mouse_filter = Control.MOUSE_FILTER_STOP
 			card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			_pick_on_click(card, func(): _show(_contracts_view))
+		elif data.name == "Forge":
+			card.mouse_filter = Control.MOUSE_FILTER_STOP
+			card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			_pick_on_click(card, func(): _show(_forge_view))
 		else:
 			card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var card_box := VBoxContainer.new()
@@ -795,7 +827,7 @@ func _build_tavern_view() -> Control:
 		var card_desc := UI.label(data.desc, 14, UI.BONE_DIM)
 		card_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		card_box.add_child(card_desc)
-		if data.name != "Reliquary" and data.name != "Contracts":
+		if data.name != "Reliquary" and data.name != "Contracts" and data.name != "Forge":
 			var soon := UI.label("Bientôt", 12, UI.LOCKED)
 			soon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			card_box.add_child(soon)
@@ -1052,6 +1084,231 @@ func _relic_subsection(text: String) -> Control:
 	line.custom_minimum_size = Vector2(0, 1)
 	box.add_child(line)
 	return box
+
+
+## Vue de choix d'un objet porté. Affiche la collection filtrée (familles
+	## permises, légendaires de la classe) et un bouton « Aucun ».
+func _build_gear_picker_view() -> Control:
+	var root := _full_rect()
+	var center := CenterContainer.new()
+	root.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.panel_style(0.9))
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	panel.add_child(box)
+
+	var title := UI.label("CHOISIR UN OBJET PORTÉ", 28, UI.GOLD)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var sub := UI.label("Familles disponibles : arme, armure, talisman. Une seule pièce par famille.", 15, UI.BONE_DIM)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(sub)
+
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(700, 420)
+	box.add_child(scroll)
+	_gear_picker_content = VBoxContainer.new()
+	_gear_picker_content.add_theme_constant_override("separation", 10)
+	_gear_picker_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_gear_picker_content)
+
+	var back := UI.button("Retour", Vector2(200, 44))
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	back.pressed.connect(func(): _show(_class_view))
+	box.add_child(back)
+
+	_refresh_gear_picker_view()
+	return root
+
+
+func _refresh_gear_picker_view() -> void:
+	if _gear_picker_content == null:
+		return
+	for child in _gear_picker_content.get_children():
+		child.queue_free()
+	var class_id := _inspected
+	var equipped := GameData.gear_equipped(class_id)
+	var equipped_uids := [int(equipped[0].get("uid", 0)), int(equipped[1].get("uid", 0))]
+	var other_index := 1 - _gear_pick_index
+	var other_piece: Dictionary = equipped[other_index]
+	var other_slot: String = other_piece.get("slot", "") if not other_piece.is_empty() else ""
+
+	# Option Aucun.
+	var none_btn := UI.button("Aucun", Vector2(0, 40))
+	none_btn.pressed.connect(func() -> void:
+		GameData.set_gear_equipped(class_id, _gear_pick_index, 0)
+		_inspected = ""
+		_inspect(class_id)
+		_show(_class_view))
+	_gear_picker_content.add_child(none_btn)
+
+	for piece in GameData.gear_collection():
+		# Exclut les légendaires d'une autre classe.
+		if piece.get("rarity", "") == "legendary":
+			var cls: String = piece.get("cls", "")
+			if cls != "" and cls != class_id:
+				continue
+		# Exclut la même famille que l'autre emplacement.
+		if piece.get("slot", "") == other_slot:
+			continue
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", UI.box_style(Color(0.07, 0.065, 0.06, 0.95), Color(0.25, 0.2, 0.14)))
+		var card_box := VBoxContainer.new()
+		card_box.add_theme_constant_override("separation", 4)
+		card.add_child(card_box)
+		card_box.add_child(UI.label(Gear.display_name(piece), 16, UI.GOLD))
+		var desc := Gear.piece_description(piece)
+		var desc_label := _wrapped(desc, 13, UI.BONE_DIM)
+		card_box.add_child(desc_label)
+		var select_btn := UI.button("Équiper", Vector2(0, 32))
+		select_btn.pressed.connect(func() -> void:
+			GameData.set_gear_equipped(class_id, _gear_pick_index, int(piece.get("uid", 0)))
+			_inspected = ""
+			_inspect(class_id)
+			_show(_class_view))
+		card_box.add_child(select_btn)
+		_gear_picker_content.add_child(card)
+
+
+## Vue Forge : collection groupée par famille, avec Tremper, Retailler, Récupérer.
+func _build_forge_view() -> Control:
+	var root := _full_rect()
+	var center := CenterContainer.new()
+	root.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.panel_style(0.9))
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	panel.add_child(box)
+
+	var title := UI.label("FORGE", 32, UI.GOLD)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var resources_label := UI.label("", 16, UI.BONE_DIM)
+	resources_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(resources_label)
+
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(760, 480)
+	box.add_child(scroll)
+	_forge_content = VBoxContainer.new()
+	_forge_content.add_theme_constant_override("separation", 12)
+	_forge_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_forge_content)
+
+	var back := UI.button("Retour", Vector2(200, 44))
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	back.pressed.connect(func(): _show(_tavern_view))
+	box.add_child(back)
+
+	_refresh_forge_view()
+	return root
+
+
+func _refresh_forge_view() -> void:
+	if _forge_content == null:
+		return
+	for child in _forge_content.get_children():
+		child.queue_free()
+	# Stock de ressources.
+	var res_text := "Ressources rares : "
+	for id in GameData.data.get("resources", {}).keys():
+		res_text += "%s x%d   " % [str(Gear.RESOURCES.filter(func(r): return r.id == id)[0].name), int(GameData.data.resources[id])]
+	var res_label := UI.label(res_text, 16, UI.BONE_DIM)
+	_forge_content.add_child(res_label)
+	# Tri par famille.
+	for slot in ["weapon", "armor", "talisman"]:
+		var pieces := GameData.gear_collection().filter(func(p): return p.get("slot", "") == slot)
+		if pieces.is_empty():
+			continue
+		_forge_content.add_child(_section(_slot_display_name(slot)))
+		for piece in pieces:
+			_forge_content.add_child(_forge_piece_card(piece))
+
+
+func _slot_display_name(slot: String) -> String:
+	match slot:
+		"weapon": return "Armes"
+		"armor": return "Armures"
+		"talisman": return "Talismans"
+	return ""
+
+
+func _forge_piece_card(piece: Dictionary) -> Control:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UI.box_style(Color(0.07, 0.065, 0.06, 0.95), Color(0.25, 0.2, 0.14)))
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	card.add_child(box)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	box.add_child(head)
+	var name_label := UI.label(Gear.display_name(piece), 18, UI.GOLD)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(name_label)
+	head.add_child(UI.label("Niveau %d" % int(piece.get("level", 1)), 14, UI.BONE_DIM))
+	var desc := _wrapped(Gear.piece_description(piece), 14, UI.BONE)
+	box.add_child(desc)
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 6)
+	box.add_child(buttons)
+	var uid: int = int(piece.get("uid", 0))
+	# Tremper.
+	if int(piece.get("level", 1)) < 5:
+		var cost := 40 * int(piece.get("level", 1))
+		var temper_btn := UI.button("Tremper — %d" % cost, Vector2(0, 36))
+		temper_btn.disabled = int(GameData.data.get("ashes", 0)) < cost
+		temper_btn.pressed.connect(func() -> void:
+			if GameData.forge_temper(uid):
+				Sound.play("click")
+				_refresh_forge_view())
+		buttons.add_child(temper_btn)
+	# Retailler.
+	var affixes: Array = piece.get("affixes", [])
+	if not affixes.is_empty():
+		var reforge_index := int(piece.get("reforged", -1))
+		var can_reforge: bool = GameData.data.get("resources", {}).size() > 0 and int(GameData.data.get("ashes", 0)) >= 60
+		if reforge_index >= 0:
+			var reforge_btn := UI.button("Retailler affixe %d — 60" % (reforge_index + 1), Vector2(0, 36))
+			reforge_btn.disabled = not can_reforge
+			reforge_btn.pressed.connect(func() -> void:
+				if GameData.forge_reforge(uid, reforge_index):
+					Sound.play("click")
+					_refresh_forge_view())
+			buttons.add_child(reforge_btn)
+		else:
+			for i in affixes.size():
+				var reforge_btn := UI.button("Retailler %d — 60" % (i + 1), Vector2(0, 36))
+				reforge_btn.disabled = not can_reforge
+				reforge_btn.pressed.connect(func() -> void:
+					if GameData.forge_reforge(uid, i):
+						Sound.play("click")
+						_refresh_forge_view())
+				buttons.add_child(reforge_btn)
+	# Récupérer (double confirmation).
+	var salvage_btn := UI.button("Récupérer — confirmer" if _salvage_confirm_uid == uid else "Récupérer", Vector2(0, 36))
+	salvage_btn.pressed.connect(func() -> void:
+		if _salvage_confirm_uid == uid:
+			if GameData.forge_salvage(uid):
+				_salvage_confirm_uid = -1
+				Sound.play("click")
+				_refresh_forge_view()
+		else:
+			_salvage_confirm_uid = uid
+			salvage_btn.text = "Récupérer — confirmer")
+	buttons.add_child(salvage_btn)
+	return card
 
 
 ## Carte d'une fusion au Reliquaire : apprendre la recette ou renforcer.
@@ -1318,6 +1575,20 @@ func _run_smoke_test() -> void:
 	_show(_relic_view)
 	await get_tree().create_timer(0.5).timeout
 	_save_screenshot("smoke_relic.png")
+	# Forge avec quelques pièces factices.
+	var saved_gear: Array = GameData.data.get("gear", []).duplicate(true)
+	var saved_next_uid: int = int(GameData.data.get("gear_next_uid", 1))
+	GameData.data["gear"] = []
+	for i in 3:
+		var slot = ["weapon", "armor", "talisman"][i % 3]
+		var piece := Gear.generate_piece("rare" if i % 2 == 1 else "common", slot, 1, "", 0)
+		GameData.add_gear(piece)
+	_show(_tavern_view)
+	_show(_forge_view)
+	await get_tree().create_timer(0.5).timeout
+	_save_screenshot("smoke_forge.png")
+	GameData.data["gear"] = saved_gear
+	GameData.data["gear_next_uid"] = saved_next_uid
 	_show(_tavern_view)
 	_show(_mp_view)
 	await get_tree().create_timer(0.3).timeout
