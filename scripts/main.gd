@@ -17,6 +17,7 @@ const EnemyScript := preload("res://scripts/enemy.gd")
 const EnemyRenderer := preload("res://scripts/enemy_renderer.gd")
 const Braises := preload("res://scripts/braises.gd")
 const Gear := preload("res://scripts/gear.gd")
+const Mythics := preload("res://scripts/mythics.gd")
 const Elements := preload("res://scripts/elements.gd")
 const Legendaries := preload("res://scripts/legendaries.gd")
 const GroundFire := preload("res://scripts/ground_fire.gd")
@@ -102,6 +103,7 @@ func _ready() -> void:
 	_player.add_child(_equipment)
 	_equipment.used.connect(func() -> void: _item_used = true)
 	GameData.begin_run()
+	Upgrades.mythic_bonus = {}
 	Legendaries.reset()
 	# Tests : --class=<id> force la classe (ex. --late --class=pyro).
 	var forced := Bench.arg_value("class", "")
@@ -117,10 +119,27 @@ func _ready() -> void:
 			if entry.id == lid and str(entry.cls) != "":
 				GameData.selected_class = entry.cls
 				break
+	# Mythiques de test : --mythic=<id> répétable.
+	var mythic_ids: Array[String] = []
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--mythic="):
+			mythic_ids.append(arg.substr(9))
+	for mid in mythic_ids:
+		var mdef: Dictionary = Mythics.get_def(mid)
+		if not mdef.is_empty() and str(mdef.get("cls", "")) != "":
+			GameData.selected_class = str(mdef.get("cls", ""))
+			break
 	_apply_class(GameData.get_class_data(GameData.selected_class))
 	Elements.damage_bonus = {}
 	Elements.pen = {}
 	_apply_gear()
+	# Mythiques de test : appliqués en mémoire, sans sauvegarde.
+	for mid in mythic_ids:
+		var mdef: Dictionary = Mythics.get_def(mid)
+		if not mdef.is_empty():
+			_apply_mythic_rules(mdef)
+	if not mythic_ids.is_empty():
+		GameData.run_corruption = mini(mythic_ids.size(), 2)
 	for lid in legendary_ids:
 		Legendaries.apply(lid, self)
 	EnemyScript.reset_resist_seen()
@@ -244,6 +263,14 @@ func _apply_gear() -> void:
 					Elements.pen[element] = float(Elements.pen.get(element, 0.0)) + value
 				else:
 					Elements.damage_bonus[element] = float(Elements.damage_bonus.get(element, 0.0)) + value
+	# Mythiques portés : règles, augments de départ et élément.
+	for piece in equipped:
+		if piece.is_empty() or piece.get("rarity", "") != "mythic":
+			continue
+		var mdef: Dictionary = Mythics.get_def(str(piece.get("base", "")))
+		if mdef.is_empty():
+			continue
+		_apply_mythic_rules(mdef)
 	# Légendaires : chargement dynamique du fichier s'il existe.
 	if ResourceLoader.exists("res://scripts/legendaries.gd"):
 		var L: Script = load("res://scripts/legendaries.gd")
@@ -251,6 +278,23 @@ func _apply_gear() -> void:
 			if piece.is_empty() or piece.get("rarity", "") != "legendary":
 				continue
 			L.apply(str(piece.get("base", "")), self)
+
+
+## Applique les effets non liés aux affixes d'un mythique :
+## augments de départ (rangs), plafond relevé et élément d'arme.
+func _apply_mythic_rules(mdef: Dictionary) -> void:
+	for aug_id in mdef.get("augments", {}):
+		var ranks: int = int(mdef["augments"][aug_id])
+		for k in ranks:
+			var option := Upgrades.make_by_id(aug_id, "bronze")
+			if not option.is_empty():
+				Upgrades.apply(option, _player, _weapon, self)
+		upgrade_levels[aug_id] = int(upgrade_levels.get(aug_id, 0)) + ranks
+		Upgrades.mythic_bonus[aug_id] = int(Upgrades.mythic_bonus.get(aug_id, 0)) + ranks
+	if str(mdef.get("slot", "")) == "weapon" and str(mdef.get("element", "")) != "":
+		_weapon.element = str(mdef.get("element", ""))
+	if OS.get_cmdline_user_args().is_empty():
+		_hud.show_toast("Mythique : %s" % mdef.get("name", ""))
 
 
 ## Test --gear : crée n pièces aléatoires, en équipe deux de familles différentes.
@@ -962,6 +1006,35 @@ func _smoke_test_zones() -> void:
 		var ground_fire = get_node_or_null("GroundFire")
 		legendary_ok = legendary_ok and ground_fire != null and ground_fire.pool_count() > 0
 	print("SMOKE legendary ok=%s (pv_max %.0f->%.0f, pv %.1f->%.1f, flaques %s)" % [legendary_ok, hp_max_before, _player.max_health, hp_before_heal, _player.health, get_node_or_null("GroundFire") != null])
+	# Objets mythiques : génération, affixes, plafond relevé et recettes valides.
+	var mythic_piece_ok := false
+	var mythic_bonus_ok := false
+	var mythic_recipes_ok := true
+	var dawn_def: Dictionary = Mythics.get_def("dawn_ash")
+	if not dawn_def.is_empty():
+		var mythic_piece: Dictionary = Gear.make_mythic(dawn_def)
+		mythic_piece_ok = mythic_piece.get("rarity", "") == "mythic" and mythic_piece.get("affixes", []).size() == 2
+		var saved_mythic_bonus := Upgrades.mythic_bonus.duplicate(true)
+		Upgrades.mythic_bonus = {}
+		var rank_before := Upgrades.max_rank("ferocity")
+		Upgrades.mythic_bonus["ferocity"] = 3
+		var rank_after := Upgrades.max_rank("ferocity")
+		mythic_bonus_ok = rank_after == rank_before + 3
+		Upgrades.mythic_bonus = saved_mythic_bonus
+	var valid_resources := {}
+	for r in Gear.RESOURCES:
+		valid_resources[r.id] = true
+	for m in Mythics.LIST:
+		var recipe: Dictionary = m.get("recipe", {})
+		var total := 0
+		for res_id in recipe:
+			total += int(recipe[res_id])
+			if not valid_resources.has(res_id):
+				mythic_recipes_ok = false
+		if total != 10:
+			mythic_recipes_ok = false
+	var mythic_ok: bool = mythic_piece_ok and mythic_bonus_ok and mythic_recipes_ok
+	print("SMOKE mythic ok=%s" % mythic_ok)
 	# Charge maximale : rythme d'apparition au plus haut pendant 8 s.
 	_player._invulnerable_time = 999.0
 	_spawner.elapsed = 900.0

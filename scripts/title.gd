@@ -8,6 +8,7 @@ const Upgrades := preload("res://scripts/upgrades.gd")
 const Contracts := preload("res://scripts/contracts.gd")
 const Braises := preload("res://scripts/braises.gd")
 const Gear := preload("res://scripts/gear.gd")
+const Mythics := preload("res://scripts/mythics.gd")
 var _settings: Control
 const GAME_SCENE := "res://scenes/main.tscn"
 const CharacterModel := preload("res://scripts/character_model.gd")
@@ -1166,6 +1167,19 @@ func _refresh_gear_picker_view() -> void:
 			var cls: String = piece.get("cls", "")
 			if cls != "" and cls != class_id:
 				continue
+		# Exclut les mythiques non équipables : classe réservée ou base déjà portée.
+		if piece.get("rarity", "") == "mythic":
+			var mdef: Dictionary = Mythics.get_def(str(piece.get("base", "")))
+			if not mdef.is_empty():
+				if str(mdef.get("cls", "")) != "" and str(mdef.get("cls", "")) != class_id:
+					continue
+				var duplicate_mythic := false
+				for other in equipped:
+					if not other.is_empty() and other.get("rarity", "") == "mythic" and other.get("base", "") == piece.get("base", "") and int(other.get("uid", 0)) != int(piece.get("uid", 0)):
+						duplicate_mythic = true
+						break
+				if duplicate_mythic:
+					continue
 		# Seulement la famille de l'emplacement, sans la pièce portée ailleurs (2e anneau).
 		if piece.get("slot", "") != pick_family:
 			continue
@@ -1177,7 +1191,8 @@ func _refresh_gear_picker_view() -> void:
 		var card_box := VBoxContainer.new()
 		card_box.add_theme_constant_override("separation", 4)
 		card.add_child(card_box)
-		card_box.add_child(UI.label(Gear.display_name(piece), 16, UI.GOLD))
+		var title_color: Color = Color(1.0, 0.45, 0.15) if piece.get("rarity", "") == "mythic" else UI.GOLD
+		card_box.add_child(UI.label(Gear.display_name(piece), 16, title_color))
 		var desc := Gear.piece_description(piece)
 		var desc_label := _wrapped(desc, 13, UI.BONE_DIM)
 		card_box.add_child(desc_label)
@@ -1236,6 +1251,14 @@ func _refresh_forge_view() -> void:
 		return
 	for child in _forge_content.get_children():
 		child.queue_free()
+	# Craft mythique en tête de la forge.
+	_forge_content.add_child(_section("Craft mythique"))
+	# Les mythiques qu'on peut forger tout de suite d'abord.
+	var owned_res: Dictionary = GameData.data.get("resources", {})
+	var mythic_defs: Array = Mythics.LIST.filter(func(d) -> bool: return Mythics.can_craft(d, owned_res))
+	mythic_defs.append_array(Mythics.LIST.filter(func(d) -> bool: return not Mythics.can_craft(d, owned_res)))
+	for def in mythic_defs:
+		_forge_content.add_child(_mythic_card(def))
 	# Stock de ressources.
 	var res_text := "Ressources rares : "
 	for id in GameData.data.get("resources", {}).keys():
@@ -1319,6 +1342,62 @@ func _forge_piece_card(piece: Dictionary) -> Control:
 			_salvage_confirm_uid = uid
 			salvage_btn.text = "Récupérer — confirmer")
 	buttons.add_child(salvage_btn)
+	return card
+
+
+## Carte d'un mythique à la forge : présentation, recette et bouton Forger.
+func _mythic_card(def: Dictionary) -> Control:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UI.box_style(Color(0.07, 0.065, 0.06, 0.95), Color(1.0, 0.45, 0.15)))
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	card.add_child(box)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	box.add_child(head)
+	var id: String = def.get("id", "")
+	var name_color: Color = Color(1.0, 0.45, 0.15)
+	var name_label := UI.label(str(def.get("name", "")), 18, name_color)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(name_label)
+	var cls: String = str(def.get("cls", ""))
+	head.add_child(UI.label("Universel" if cls == "" else str(GameData.get_class_data(cls).get("name", cls)), 14, UI.BONE_DIM))
+	# Augments de départ.
+	var aug_parts: Array[String] = []
+	var augments: Dictionary = def.get("augments", {})
+	for aug_id in augments:
+		var aug_name: String = Upgrades.base_def(aug_id).get("name", aug_id)
+		aug_parts.append("%s +%d" % [aug_name, int(augments[aug_id])])
+	box.add_child(_wrapped("Augments de départ (plafond relevé d'autant) : %s" % ", ".join(aug_parts), 13, UI.BONE_DIM))
+	box.add_child(_wrapped(str(def.get("rule", "")), 14, UI.BONE))
+	# Recette : possédé / requis.
+	var owned_res: Dictionary = GameData.data.get("resources", {})
+	var recipe_parts: Array[String] = []
+	var recipe: Dictionary = def.get("recipe", {})
+	var recipes_ok := true
+	for res_id in recipe:
+		var res_name := str(res_id)
+		for r in Gear.RESOURCES:
+			if r.id == res_id:
+				res_name = r.name
+				break
+		var required: int = int(recipe[res_id])
+		var owned: int = int(owned_res.get(res_id, 0))
+		recipe_parts.append("%s %d/%d" % [res_name, owned, required])
+		if owned < required:
+			recipes_ok = false
+	box.add_child(_wrapped("Recette : %s" % ", ".join(recipe_parts), 13, UI.BONE_DIM))
+	var craft_btn := UI.button("Forger", Vector2(0, 36))
+	craft_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	craft_btn.disabled = not recipes_ok
+	craft_btn.pressed.connect(func() -> void:
+		var msg := GameData.craft_mythic(id)
+		if msg != "":
+			Sound.play("click")
+			_refresh_forge_view()
+		else:
+			pass)
+	box.add_child(craft_btn)
 	return card
 
 

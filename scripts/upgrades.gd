@@ -86,6 +86,8 @@ const DIAMONDS := [
 
 ## Chance qu'une proposition soit en diamant : fixe, quel que soit le niveau.
 const DIAMOND_CHANCE := 0.05
+## Rangs d'augments supplémentaires offerts par les mythiques portés (voir main.gd).
+static var mythic_bonus := {}
 
 ## Fusions d'augments (section 10 du game design). `a` et `b` sont les ids des deux
 ## augments sources, `cost` le prix en Cendres pour apprendre la recette, `desc`
@@ -128,7 +130,7 @@ static func max_rank(id: String) -> int:
 	var u := base_def(id)
 	if u.is_empty():
 		return 0
-	return int(u.max) + (1 if id in GameData.relic()["max_bonus"] else 0)
+	return int(u.max) + (1 if id in GameData.relic()["max_bonus"] else 0) + int(mythic_bonus.get(id, 0))
 
 
 ## Retrouve une fusion par son id ({} si introuvable).

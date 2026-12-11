@@ -22,6 +22,7 @@ const Upgrades := preload("res://scripts/upgrades.gd")
 const Contracts := preload("res://scripts/contracts.gd")
 const Braises := preload("res://scripts/braises.gd")
 const Gear := preload("res://scripts/gear.gd")
+const Mythics := preload("res://scripts/mythics.gd")
 
 ## Classes jouables. `challenge` : id du défi qui la débloque ("" = dès le départ).
 const CLASSES := [
@@ -231,8 +232,11 @@ func reset_run_maps() -> void:
 ## Nombre de mythiques portés, plafonné à 2. Les mythiques n'existent pas encore :
 ## brancher ici le compte plus tard.
 func corruption_level() -> int:
-	# TODO mythiques : compter les objets mythiques équipés dans l'équipement.
-	return 0
+	var count := 0
+	for piece in gear_equipped(selected_class):
+		if not piece.is_empty() and piece.get("rarity", "") == "mythic":
+			count += 1
+	return mini(count, 2)
 
 
 ## Ajoute ou retire une Braise de la liste choisie pour la prochaine partie.
@@ -634,6 +638,7 @@ func set_gear_equipped(class_id: String, index: int, uid: int) -> void:
 	var piece := gear_by_uid(uid)
 	if uid != 0 and piece.is_empty():
 		return
+	var equipped := _gear_slots(class_id)
 	if not piece.is_empty():
 		if str(piece.get("slot", "")) != GEAR_FAMILIES[index]:
 			return
@@ -641,7 +646,30 @@ func set_gear_equipped(class_id: String, index: int, uid: int) -> void:
 			var cls: String = piece.get("cls", "")
 			if cls != "" and cls != class_id:
 				return
-	var equipped := _gear_slots(class_id)
+		if piece.get("rarity", "") == "mythic":
+			var mdef: Dictionary = Mythics.get_def(str(piece.get("base", "")))
+			if not mdef.is_empty():
+				# Classe réservée.
+				var mcls: String = mdef.get("cls", "")
+				if mcls != "" and mcls != class_id:
+					return
+				# Au plus 2 mythiques équipés.
+				# (sans compter l'emplacement remplacé ni la pièce elle-même.)
+				var mythic_count := 0
+				for k in GEAR_SLOT_COUNT:
+					var ouid := int(equipped[k].get("uid", 0))
+					if k == index or ouid == uid:
+						continue
+					var other := gear_by_uid(ouid)
+					if not other.is_empty() and other.get("rarity", "") == "mythic":
+						mythic_count += 1
+				if mythic_count >= 2:
+					return
+				# Jamais deux fois le même mythique.
+				for e in equipped:
+					var other := gear_by_uid(int(e.get("uid", 0)))
+					if not other.is_empty() and other.get("rarity", "") == "mythic" and other.get("base", "") == piece.get("base", "") and int(e.get("uid", 0)) != uid:
+						return
 	# Une même pièce ne peut pas occuper deux emplacements (les deux anneaux).
 	if uid != 0:
 		for k in GEAR_SLOT_COUNT:
@@ -786,6 +814,29 @@ func forge_salvage(uid: int) -> bool:
 				equipped[i] = {"uid": 0}
 	save_data()
 	return true
+
+
+## Forge un mythique : retire les ressources, ajoute la pièce mythique à la collection.
+func craft_mythic(id: String) -> String:
+	var def: Dictionary = Mythics.get_def(id)
+	if def.is_empty():
+		return ""
+	var resources: Dictionary = data.get("resources", {})
+	if not Mythics.can_craft(def, resources):
+		return "Pas assez de ressources."
+	for res_id in def.get("recipe", {}):
+		var qty: int = int(def.get("recipe", {})[res_id])
+		var current: int = int(resources.get(res_id, 0))
+		current -= qty
+		if current <= 0:
+			resources.erase(res_id)
+		else:
+			resources[res_id] = current
+	data["resources"] = resources
+	var piece: Dictionary = Gear.make_mythic(def)
+	var msg := add_gear(piece)
+	save_data()
+	return msg
 
 
 ## Enregistre une partie terminée et renvoie les défis accomplis à cette occasion.

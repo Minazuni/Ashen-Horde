@@ -201,6 +201,26 @@ static func generate_piece(rarity: String, slot: String, level := 1, forced_base
 	return piece
 
 
+## Construit une pièce mythique à partir de sa définition (deux affixes de la
+## famille, 10 % de chance chacun d'être majeur).
+static func make_mythic(def: Dictionary) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var slot: String = def.get("slot", "")
+	var allowed := AFFIXES.filter(func(a): return slot in a.slots)
+	allowed.shuffle()
+	var piece := {
+		"uid": 0, "base": def.get("id", ""), "name": def.get("name", ""),
+		"rarity": "mythic", "slot": slot, "level": 1, "affixes": [], "reforged": -1,
+		"cls": def.get("cls", ""),
+	}
+	for i in mini(2, allowed.size()):
+		var affix_def: Dictionary = allowed[i]
+		var greater := rng.randf() < 0.1
+		piece.affixes.append(make_affix(affix_def.id, roll_affix_value(affix_def, rng, greater), greater))
+	return piece
+
+
 ## Affixes d'un légendaire : 3 tirés dans la famille, 2 % chacun d'être majeur.
 static func roll_legendary_affixes(slot: String, braises_count := 0) -> Array:
 	var rng := RandomNumberGenerator.new()
@@ -236,7 +256,7 @@ static func affix_text(affix: Dictionary) -> String:
 
 ## Nom complet d'une pièce : base + qualificatif de rareté.
 static func display_name(piece: Dictionary) -> String:
-	var q := "Commun" if piece.rarity == "common" else ("Rare" if piece.rarity == "rare" else "Légendaire")
+	var q := "Commun" if piece.rarity == "common" else ("Rare" if piece.rarity == "rare" else ("Mythique" if piece.rarity == "mythic" else "Légendaire"))
 	return "%s · %s" % [piece.name, q]
 
 
