@@ -13,8 +13,6 @@ const LAYOUT := "C"
 const SPEED := 5.0
 const RADIUS := 0.35
 const PITCH := 52.0
-## Éléments qui ne gênent pas le passage.
-const WALKABLE := ["Plancher", "Dallage", "Lustre"]
 
 ## Échoppe touchée : l'id de l'écran à ouvrir (voir title.gd, _open_station).
 signal station_used(view: String)
@@ -141,7 +139,7 @@ func _update_prompt() -> void:
 ## Rectangles au sol (xz) des murs et du mobilier, d'après leurs maillages.
 func _collect_obstacles(world: Node3D) -> void:
 	for child in world.get_children():
-		if not child is Node3D or String(child.name).get_slice("_", 0) in WALKABLE or child.name in WALKABLE:
+		if not child is Node3D or child.get_meta("walkable", false):
 			continue
 		var box := AABB()
 		var first := true

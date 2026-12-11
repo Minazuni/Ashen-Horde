@@ -1756,7 +1756,17 @@ func _run_tavern_test() -> void:
 	await get_tree().create_timer(1.2).timeout
 	Input.action_release("move_forward")
 	print("TAVERN walk %s -> %s" % [start, _hub.hero.position])
-	# Vers la cour : traverser la porte puis rejoindre le forgeron.
+	# Sortir dans la cour par la porte (mur sud en z = 0), puis rejoindre le forgeron.
+	_hub.hero.position = Vector3(0, 0, -2.0)
+	Input.action_press("move_back")
+	await get_tree().create_timer(1.2).timeout
+	Input.action_release("move_back")
+	print("TAVERN courtyard z=%.2f ok=%s" % [_hub.hero.position.z, _hub.hero.position.z > 2.0])
+	Input.action_press("move_back")
+	await get_tree().create_timer(1.6).timeout
+	Input.action_release("move_back")
+	await get_tree().create_timer(0.2).timeout
+	print("TAVERN portal z=%.2f prompt '%s'" % [_hub.hero.position.z, _tavern_prompt.text])
 	_hub.hero.position = Vector3(-4.6, 0, 6.6)
 	await get_tree().create_timer(0.6).timeout
 	print("TAVERN prompt '%s'" % _tavern_prompt.text)

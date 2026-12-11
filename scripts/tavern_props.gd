@@ -452,6 +452,7 @@ static func gear_chest() -> Node3D:
 ## Lustre de bougies suspendu (à placer à la hauteur des poutres).
 static func chandelier() -> Node3D:
 	var n := _root("Lustre")
+	n.set_meta("walkable", true)  # ne gêne pas le passage (tavern_hub.gd)
 	cyl(n, 0.9, 0.9, 0.12, Vector3(0, 0, 0), IRON, 8)
 	cyl(n, 0.75, 0.75, 0.14, Vector3(0, 0, 0), Color(0.05, 0.05, 0.05), 8)
 	for i in 6:
@@ -504,6 +505,7 @@ static func pillar(h := 4.0) -> Node3D:
 ## Sol de planches (w × d) centré sur l'origine.
 static func plank_floor(w: float, d: float, color := WOOD_DARK) -> Node3D:
 	var n := _root("Plancher")
+	n.set_meta("walkable", true)  # ne gêne pas le passage (tavern_hub.gd)
 	var z := -d * 0.5 + 0.3
 	var i := 0
 	while z < d * 0.5:
@@ -516,6 +518,7 @@ static func plank_floor(w: float, d: float, color := WOOD_DARK) -> Node3D:
 
 static func stone_floor(w: float, d: float, color := STONE_DARK) -> Node3D:
 	var n := _root("Dallage")
+	n.set_meta("walkable", true)  # ne gêne pas le passage (tavern_hub.gd)
 	box(n, Vector3(w, 0.1, d), Vector3(0, -0.05, 0), color)
 	return n
 
