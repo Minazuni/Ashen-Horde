@@ -1,4 +1,4 @@
-extends CanvasLayer
+﻿extends CanvasLayer
 ## Affichage au style sombre. En bas : orbe de vie (gauche), cases de compétences
 ## et de dash avec recharge en balayage, orbe d'âmes (droite, niveau). En haut :
 ## temps, zone, gardien et événement au centre ; alliés à gauche ; abattus, série,
@@ -87,8 +87,6 @@ var _pickup_tween: Tween
 var _fade: ColorRect
 var is_fading := false
 var _hurt_flash: ColorRect
-var _combo_label: Label
-var _combo_tween: Tween
 
 @onready var _game_over: Label = $GameOver
 
@@ -750,7 +748,6 @@ func _build_run_panel() -> void:
 	_braise_label.custom_minimum_size = Vector2(280, 0)
 	_braise_label.visible = false
 	box.add_child(_braise_label)
-	box.move_child(_combo_label, -1)
 
 
 # ---------- zones, gardiens, objets ----------
@@ -918,35 +915,13 @@ func flash_hurt(strength := 0.35) -> void:
 	t.tween_property(_hurt_flash, "color:a", 0.0, 0.35)
 
 
-## Série d'ennemis abattus sans pause ; caché sous 5.
-func update_combo(count: int) -> void:
-	if count < 5:
-		if _combo_label.visible and (_combo_tween == null or not _combo_tween.is_running()):
-			_combo_label.visible = false
-		return
-	_combo_label.visible = true
-	_combo_label.text = "Série  x%d" % count
-	var color := GOLD
-	if count >= 100:
-		color = Color(1.0, 0.35, 0.25)
-	elif count >= 50:
-		color = Color(1.0, 0.6, 0.3)
-	_combo_label.add_theme_color_override("font_color", color)
-	_combo_label.add_theme_font_size_override("font_size", 22 + mini(count / 10, 14))
-	_combo_label.pivot_offset = _combo_label.size * Vector2(1.0, 0.5)
-	if _combo_tween:
-		_combo_tween.kill()
-	_combo_tween = create_tween()
-	_combo_tween.tween_property(_combo_label, "scale", Vector2.ONE * 1.25, 0.04)
-	_combo_tween.tween_property(_combo_label, "scale", Vector2.ONE, 0.12)
+## Série d'ennemis abattus : plus affichée (doublon avec le compteur d'abattus).
+## Gardée pour les appels existants ; la série reste comptée par main.gd.
+func update_combo(_count: int) -> void:
+	pass
 
 
 func _build_feel_ui() -> void:
-	_combo_label = _label("", 22, GOLD)
-	_stats_box.add_child(_combo_label)
-	_combo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_combo_label.visible = false
-
 	_hurt_flash = ColorRect.new()
 	_hurt_flash.color = Color(0.6, 0.02, 0.0, 0.0)
 	_hurt_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
