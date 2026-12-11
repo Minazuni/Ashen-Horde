@@ -81,6 +81,10 @@ func snapshot(material: Material) -> Node3D:
 
 ## Os du haut du corps : une attaque ne touche qu'eux, les jambes continuent de courir.
 const UPPER_BONES := ["spine", "chest", "upperarm", "lowerarm", "hand", "wrist", "head"]
+## Os des bras seulement : gestes qui ne doivent bouger ni le buste ni la tête.
+const ARM_BONES := ["upperarm", "lowerarm", "hand", "wrist"]
+## Gestes limités aux bras (tir d'arbalète de la Rôdeuse : la tête reste fixe).
+const ARMS_ONLY := ["2H_Ranged_Shoot"]
 var _upper: AnimationPlayer
 ## Vrai pour le héros local : ses gestes sont rejoués chez les alliés.
 var broadcast := false
@@ -105,7 +109,7 @@ func upper_action(name: String, speed := 1.0) -> void:
 		for i in range(a.get_track_count() - 1, -1, -1):
 			var bone := String(a.track_get_path(i).get_concatenated_subnames())
 			var keep := false
-			for b in UPPER_BONES:
+			for b in (ARM_BONES if name in ARMS_ONLY else UPPER_BONES):
 				if bone.begins_with(b):
 					keep = true
 					break
