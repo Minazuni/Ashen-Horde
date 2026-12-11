@@ -19,7 +19,7 @@
   powershell -NoProfile -ExecutionPolicy Bypass -File tools/lancer_test.ps1 skills -Extra --map=snow -Timeout 200
 #>
 param(
-	# smoke, mp, mp-bench, late, weapons, skills, maps, aim, jump-test, xp-pace,
+	# smoke, tavern, mp, mp-bench, late, weapons, skills, maps, aim, jump-test, xp-pace,
 	# creatures, hud-test, stress
 	[Parameter(Mandatory = $true, Position = 0)][string]$Test,
 	# Délai maximal en secondes pour tout le test (0 : valeur par défaut du test).
@@ -114,6 +114,9 @@ switch ($Test) {
 	"smoke" {
 		$instances += @{ Name = "jeu"; Args = $view + $path + @("--") + @("--smoke-test") + $common }
 	}
+	"tavern" {
+		$instances += @{ Name = "jeu"; Args = $view + $path + @("--") + @("--tavern-test") + $common }
+	}
 	"mp" {
 		$port = Get-FreeUdpPort
 		$instances += @{ Name = "hote"; Args = $view + $path + @("--", "--mp-host", "--test-port=$port") + $common }
@@ -128,7 +131,7 @@ switch ($Test) {
 	}
 	default {
 		if ($mainTests -notcontains $Test) {
-			Write-Host "LANCEUR test inconnu : $Test (smoke, mp, mp-bench, $($mainTests -join ', '))"
+			Write-Host "LANCEUR test inconnu : $Test (smoke, tavern, mp, mp-bench, $($mainTests -join ', '))"
 			exit 2
 		}
 		$instances += @{ Name = "jeu"; Args = $view + $path + @("res://scenes/main.tscn", "--", "--$Test") + $common }

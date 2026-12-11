@@ -17,7 +17,7 @@ extends Node
 
 const TEST_FLAGS := ["--smoke-test", "--mp-host", "--mp-join", "--weapons", "--skills", "--maps",
 	"--aim", "--jump-test", "--xp-pace", "--creatures", "--hud-test", "--stress", "--late",
-	"--mp-bench-join"]
+	"--mp-bench-join", "--tavern-test"]
 const DEFAULT_TIMEOUT := 300.0
 const KILL_GRACE_MS := 10000
 const EXIT_SCRIPT_ERROR := 1
