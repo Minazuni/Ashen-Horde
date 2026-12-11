@@ -306,7 +306,7 @@ func _play_attack_anim(kind: String) -> void:
 			_visual.replay("Spellcast_Shoot", 0.08, 1.6)
 
 
-func take_damage(amount: float, knockback := Vector3.ZERO) -> void:
+func take_damage(amount: float, knockback := Vector3.ZERO, _element := "", _is_crit := false) -> void:
 	if health <= 0.0:
 		return
 	if puppet:

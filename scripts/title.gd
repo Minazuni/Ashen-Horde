@@ -886,6 +886,9 @@ func _refresh_relic_content() -> void:
 	for d in Upgrades.DIAMONDS:
 		_relic_content.add_child(_relic_diamond_card(d))
 
+	_relic_content.add_child(_section("Fusions"))
+	for f in Upgrades.FUSIONS:
+		_relic_content.add_child(_relic_fusion_card(f))
 	_relic_content.add_child(_section("Bénédictions"))
 	var by_category := {}
 	for u in Upgrades.LIST:
@@ -1049,6 +1052,56 @@ func _relic_subsection(text: String) -> Control:
 	line.custom_minimum_size = Vector2(0, 1)
 	box.add_child(line)
 	return box
+
+
+## Carte d'une fusion au Reliquaire : apprendre la recette ou renforcer.
+func _relic_fusion_card(f: Dictionary) -> Control:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UI.box_style(Color(0.07, 0.065, 0.06, 0.95), Color(0.35, 0.28, 0.2)))
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	card.add_child(box)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	box.add_child(head)
+	var name_label := UI.label(f.name, 16, UI.GOLD)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(name_label)
+	var a_name: String = Upgrades.base_def(f.a).get("name", "???")
+	var b_name: String = Upgrades.base_def(f.b).get("name", "???")
+	head.add_child(UI.label("%s + %s" % [a_name, b_name], 13, UI.BONE_DIM))
+	var desc := _wrapped(f.desc, 14, UI.BONE)
+	box.add_child(desc)
+	var id: String = f.id
+	if not GameData.fusion_known(id):
+		var learn_cost := GameData.fusion_learn_cost(id)
+		if learn_cost >= 0:
+			var btn := UI.button("Apprendre — %d" % learn_cost, Vector2(0, 36))
+			btn.disabled = int(GameData.data.get("ashes", 0)) < learn_cost
+			btn.pressed.connect(func() -> void:
+				if GameData.buy_fusion(id):
+					Sound.play("click")
+					_relic_refresh_keep_scroll()
+			)
+			box.add_child(btn)
+		else:
+			box.add_child(UI.label("Débloqué", 14, UI.GOLD))
+	else:
+		var rank := GameData.fusion_rank(id)
+		head.add_child(UI.label("Rang %d" % rank, 14, UI.BONE_DIM))
+		var upgrade_cost := GameData.fusion_upgrade_cost(id)
+		if upgrade_cost >= 0:
+			var btn := UI.button("Renforcer — %d" % upgrade_cost, Vector2(0, 36))
+			btn.disabled = int(GameData.data.get("ashes", 0)) < upgrade_cost
+			btn.pressed.connect(func() -> void:
+				if GameData.upgrade_fusion(id):
+					Sound.play("click")
+					_relic_refresh_keep_scroll()
+			)
+			box.add_child(btn)
+		else:
+			box.add_child(UI.label("Rang maximal", 13, UI.GOLD))
+	return card
 
 
 # ---------- tableau des contrats ----------

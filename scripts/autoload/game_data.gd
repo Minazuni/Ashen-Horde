@@ -181,13 +181,21 @@ func relic() -> Dictionary:
 	var r: Dictionary = data.get("relic", {})
 	if not r is Dictionary:
 		r = {}
-	var defaults := {"affinity": {}, "max_bonus": [], "diamonds": [], "rerolls": 0, "banish": 0, "rarity": 0}
+	var defaults := {"affinity": {}, "max_bonus": [], "diamonds": [], "rerolls": 0, "banish": 0, "rarity": 0, "fusions": {}}
 	for key in defaults:
 		if not r.has(key):
 			r[key] = defaults[key]
 	r["rerolls"] = int(r["rerolls"])
 	r["banish"] = int(r["banish"])
 	r["rarity"] = int(r["rarity"])
+	if not r["fusions"] is Dictionary:
+		r["fusions"] = {}
+	for id in r["fusions"].keys():
+		r["fusions"][id] = int(r["fusions"][id])
+	# Deux recettes connues dès le départ.
+	for starter in ["f_frenzy", "f_vampire_lord"]:
+		if not r["fusions"].has(starter):
+			r["fusions"][starter] = 0
 	if not r["affinity"] is Dictionary:
 		r["affinity"] = {}
 	for id in r["affinity"].keys():
@@ -809,6 +817,60 @@ func buy_rarity() -> bool:
 		return false
 	var r := relic()
 	r["rarity"] = int(r["rarity"]) + 1
+	data["relic"] = r
+	save_data()
+	return true
+
+
+## Fusions : recette connue ou non.
+func fusion_known(id: String) -> bool:
+	return id in relic()["fusions"]
+
+
+## Rang de renfort d'une fusion connue (0..3).
+func fusion_rank(id: String) -> int:
+	return int(relic()["fusions"].get(id, 0))
+
+
+## Coût pour apprendre la recette d'une fusion, -1 si déjà connue ou introuvable.
+func fusion_learn_cost(id: String) -> int:
+	var f := Upgrades.fusion_def(id)
+	if f.is_empty() or fusion_known(id):
+		return -1
+	return int(f.cost)
+
+
+## Coût du rang de renfort suivant (rangs 1..3 : 120, 240, 400), -1 si max atteint.
+func fusion_upgrade_cost(id: String) -> int:
+	if not fusion_known(id):
+		return -1
+	var rank := fusion_rank(id)
+	if rank >= 3:
+		return -1
+	return [120, 240, 400][rank]
+
+
+func buy_fusion(id: String) -> bool:
+	var cost := fusion_learn_cost(id)
+	if cost < 0:
+		return false
+	if not spend_ashes(cost):
+		return false
+	var r := relic()
+	r["fusions"][id] = 0
+	data["relic"] = r
+	save_data()
+	return true
+
+
+func upgrade_fusion(id: String) -> bool:
+	var cost := fusion_upgrade_cost(id)
+	if cost < 0:
+		return false
+	if not spend_ashes(cost):
+		return false
+	var r := relic()
+	r["fusions"][id] = int(r["fusions"].get(id, 0)) + 1
 	data["relic"] = r
 	save_data()
 	return true

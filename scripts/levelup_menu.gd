@@ -345,11 +345,12 @@ func _card(i: int, o: Dictionary, levels: Dictionary) -> Control:
 	var diamond: bool = o.diamond
 
 	# Emplacement géré par la rangée ; la carte elle-même est libre de bouger.
+	var card_size := CARD if _options.size() <= 3 else Vector2(248, CARD.y)
 	var slot := Control.new()
-	slot.custom_minimum_size = CARD
+	slot.custom_minimum_size = card_size
 	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var face := Button.new()
-	face.size = CARD
+	face.size = card_size
 	face.clip_contents = true
 	# Pas de focus clavier : Espace ou Entrée ne doivent pas prendre une carte par erreur.
 	face.focus_mode = Control.FOCUS_NONE
@@ -411,7 +412,7 @@ func _card(i: int, o: Dictionary, levels: Dictionary) -> Control:
 	var head := HBoxContainer.new()
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ribbon.add_child(head)
-	var rname := _label(("◆ " if diamond else "") + str(o.rarity_name).to_upper(), 14, color.lightened(0.2))
+	var rname := _label(("◆ " if diamond else "") + ("FUSION" if o.get("fusion", false) else str(o.rarity_name).to_upper()), 14, color.lightened(0.2))
 	rname.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(rname)
 	head.add_child(_label("[%d]" % (i + 1), 14, BONE_DIM))
@@ -428,6 +429,14 @@ func _card(i: int, o: Dictionary, levels: Dictionary) -> Control:
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(name_label)
+
+	if o.get("fusion", false):
+		var source_a: String = Upgrades.base_def(o.get("source_a", "")).get("name", "???")
+		var source_b: String = Upgrades.base_def(o.get("source_b", "")).get("name", "???")
+		var source_label := _label("%s + %s" % [source_a, source_b], 13, BONE_DIM)
+		source_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		source_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(source_label)
 
 	var current: int = levels.get(o.id, 0)
 	var u := Upgrades.base_def(o.id)

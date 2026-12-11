@@ -30,6 +30,17 @@ var dash_damage_mult := 0.0
 @export_group("")
 
 var health := 0.0
+## Bouclier (Seigneur vampire) : absorbe les dégâts avant les PV.
+var shield := 0.0
+var shield_max := 0.0
+## Bastion vivant : rang (-1 = inactif) et timers.
+var bastion_rank := -1
+var _bastion_cooldown := 0.0
+var _bastion_buff := 0.0
+## Faux d'ombre : rang (-1 = inactif).
+var faux_rank := -1
+## Lames de Faux d'ombre en cours : {"node", "time", "tick"}.
+var _scythes: Array = []
 ## Orientation horizontale de la caméra, mise à jour par CameraRig.
 var camera_yaw := 0.0
 ## Bonus temporaire de vitesse (bottes).
@@ -97,6 +108,13 @@ func _physics_process(delta: float) -> void:
 	if regen > 0.0 and health < max_health:
 		heal(regen * delta)
 
+	if _bastion_cooldown > 0.0:
+		_bastion_cooldown -= delta
+	if _bastion_buff > 0.0:
+		_bastion_buff -= delta
+	if not _scythes.is_empty():
+		_update_scythes(delta)
+
 	if not is_on_floor():
 		# On retombe plus vite qu'on ne monte : saut plus vif.
 		velocity.y -= _gravity * delta * (1.7 if velocity.y < 0.0 else 1.15)
@@ -137,10 +155,21 @@ func take_damage(amount: float) -> void:
 	if is_dead or is_invulnerable():
 		return
 	amount *= damage_taken_mult * armor_mult
+	if _bastion_buff > 0.0:
+		amount *= 0.6
+	if shield > 0.0:
+		var absorbed := minf(shield, amount)
+		shield -= absorbed
+		amount -= absorbed
+	if amount <= 0.0:
+		return
 	health = maxf(health - amount, 0.0)
 	health_changed.emit(health, max_health)
 	hurt.emit(amount)
 	Sound.play("hurt")
+	if bastion_rank >= 0 and _bastion_cooldown <= 0.0 and health / max_health < 0.3:
+		_bastion_cooldown = 30.0
+		_bastion_buff = 4.0
 	if health <= 0.0 and revives > 0:
 		revives -= 1
 		health = max_health * 0.6
@@ -188,7 +217,14 @@ func net_state() -> Array:
 func heal(amount: float) -> void:
 	if is_dead:
 		return
+	var before := health
 	health = minf(health + amount, max_health)
+	# Seigneur vampire : le soin en trop devient un bouclier (25 % des PV max).
+	if shield_max > 0.0:
+		shield_max = max_health * 0.25
+		var overheal := before + amount - max_health
+		if overheal > 0.0:
+			shield = minf(shield + overheal, shield_max)
 	health_changed.emit(health, max_health)
 
 
@@ -293,6 +329,8 @@ func _update_dash(delta: float, direction: Vector3) -> void:
 		_visual.rotation.y = atan2(-_dash_dir.x, -_dash_dir.z)
 		_ghost_timer = 0.0
 		_dash_hits.clear()
+		if faux_rank >= 0:
+			_spawn_scythe()
 
 	if _dash_time > 0.0:
 		_dash_time -= delta
@@ -324,6 +362,43 @@ func _spawn_ghost() -> void:
 	var tween := ghost.create_tween()
 	tween.tween_property(mat, "albedo_color:a", 0.0, 0.3)
 	tween.tween_callback(ghost.queue_free)
+
+
+## Faux d'ombre : une lame tournoyante laissée au départ du dash, 2 s.
+func _spawn_scythe() -> void:
+	var blade := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(3.6, 0.08, 0.35)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.55, 0.35, 0.9)
+	blade.mesh = mesh
+	blade.material_override = mat
+	get_tree().current_scene.add_child(blade)
+	blade.global_position = global_position + Vector3(0, 0.8, 0)
+	_scythes.append({"node": blade, "time": 2.0, "tick": 0.0})
+
+
+func _update_scythes(delta: float) -> void:
+	var damage: float = $AutoWeapon.damage * (0.6 + 0.2 * faux_rank)
+	for s in _scythes.duplicate():
+		var blade: MeshInstance3D = s.node
+		s.time -= delta
+		if s.time <= 0.0 or not is_instance_valid(blade):
+			if is_instance_valid(blade):
+				blade.queue_free()
+			_scythes.erase(s)
+			continue
+		blade.rotate_y(delta * 12.0)
+		s.tick -= delta
+		if s.tick > 0.0:
+			continue
+		s.tick = 0.25  # quatre coups par seconde
+		for enemy in get_tree().get_nodes_in_group("enemies"):
+			var d: Vector3 = enemy.global_position - blade.global_position
+			d.y = 0.0
+			if d.length() < 1.9:
+				enemy.take_damage(damage, d.normalized() * 4.0)
 
 
 ## Pas de l'ombre : chaque ennemi traversé pendant le dash est taillé une fois.

@@ -71,6 +71,11 @@ var _swing := 0
 static var _scenes := {}
 static var _arc_meshes := {}
 var _slashes: Array[MeshInstance3D] = []
+## Dernier coup était-il critique ? (pour Guillotine).
+static var last_hit_crit := false
+## Fusion Frénésie : rang (0..3) et compteur de tirs.
+var frenzy_rank := -1
+var _shot_count := 0
 
 
 func _physics_process(delta: float) -> void:
@@ -103,6 +108,9 @@ func _physics_process(delta: float) -> void:
 			aim = aim.rotated(Vector3.UP, side * deg_to_rad(12.0) * ceilf(extra / 2.0))
 		dirs.append(aim.normalized())
 	fire_volley(dirs)
+	_shot_count += 1
+	if frenzy_rank >= 0 and _shot_count % 10 == 0:
+		_frenzy_volley()
 
 
 ## Point de départ des projectiles : le bout du bâton pour la magie, la main sinon.
@@ -143,10 +151,13 @@ func _spawn_projectile(origin: Vector3, direction: Vector3, cosmetic: bool) -> v
 	if system == null:
 		return
 	var cfg: Dictionary = STYLES.get(style, STYLES.orb)
+	var dmg := 0.0 if cosmetic else hit_damage()
+	var is_crit := last_hit_crit and not cosmetic
 	system.spawn(origin + direction * 0.4, direction, _look_for(system, cfg), cfg.speed,
-		0.0 if cosmetic else hit_damage(), pierce, cfg.get("knockback", BASE_KNOCKBACK) * knockback_mult,
+		dmg, pierce, cfg.get("knockback", BASE_KNOCKBACK) * knockback_mult,
 		cfg.get("homing", 0.0), cfg.get("spin", 0.0), cosmetic,
-		minf(BASE_LIFETIME, (attack_range + 4.0) / cfg.speed) if cosmetic else BASE_LIFETIME)
+		minf(BASE_LIFETIME, (attack_range + 4.0) / cfg.speed) if cosmetic else BASE_LIFETIME,
+		is_crit)
 
 
 ## Apparence des projectiles de cette arme (modèle 3D ou braise), créée une fois.
@@ -332,7 +343,9 @@ func _find_nearest_enemies(count: int, max_range: float) -> Array:
 ## Dégâts d'un coup : multipliés par crit_mult en cas de coup critique.
 func hit_damage() -> float:
 	var d := damage * damage_mult
-	return d * crit_mult if crit_chance > 0.0 and randf() < crit_chance else d
+	var crit := crit_chance > 0.0 and randf() < crit_chance
+	last_hit_crit = crit
+	return d * crit_mult if crit else d
 
 
 ## Armes magiques : tirées depuis le bout du bâton.
@@ -399,6 +412,21 @@ func _manual_tick() -> void:
 		var side := 1.0 if i % 2 == 1 else -1.0
 		dirs.append(first.rotated(Vector3.UP, side * deg_to_rad(12.0) * ceilf(i / 2.0)))
 	fire_volley(dirs)
+	_shot_count += 1
+	if frenzy_rank >= 0 and _shot_count % 10 == 0:
+		_frenzy_volley()
+
+
+## Frénésie : salve en éventail de `count` projectiles.
+func _frenzy_volley() -> void:
+	var count: int = 8 + 2 * clampi(frenzy_rank, 0, 3)
+	var forward := Vector3.FORWARD.rotated(Vector3.UP, get_parent().camera_yaw) if manual else Vector3.FORWARD.rotated(Vector3.UP, get_parent().rotation.y)
+	var dirs := PackedVector3Array()
+	for i in count:
+		var angle := deg_to_rad(-30.0 + 60.0 * i / maxi(count - 1, 1))
+		dirs.append(forward.rotated(Vector3.UP, angle))
+	fire_volley(dirs)
+	_shot_sound()
 
 
 ## Aide à la visée : l'ennemi le mieux placé dans un cône de 35° devant la caméra.

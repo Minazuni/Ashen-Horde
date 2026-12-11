@@ -87,6 +87,32 @@ const DIAMONDS := [
 ## Chance qu'une proposition soit en diamant : fixe, quel que soit le niveau.
 const DIAMOND_CHANCE := 0.05
 
+## Fusions d'augments (section 10 du game design). `a` et `b` sont les ids des deux
+## augments sources, `cost` le prix en Cendres pour apprendre la recette, `desc`
+## l'effet de base, `bonus` les valeurs du bonus propre selon le rang de renfort 0..3.
+const FUSIONS := [
+	{"id": "f_frenzy", "name": "Frénésie", "a": "fire_rate", "b": "multishot", "cost": 150,
+		"desc": "Tous les 10 tirs, une salve de 8 projectiles en éventail.", "bonus": [8, 10, 12, 14]},
+	{"id": "f_guillotine", "name": "Guillotine", "a": "crit", "b": "crit_power", "cost": 200,
+		"desc": "Les critiques sur un ennemi à moins de 15 % de PV le tuent (sauf gardiens).", "bonus": [15, 15, 15, 15]},
+	{"id": "f_vampire_lord", "name": "Seigneur vampire", "a": "leech", "b": "regen", "cost": 250,
+		"desc": "Le soin au-delà des PV max devient un bouclier (max 25 % des PV).", "bonus": [25, 25, 25, 25]},
+	{"id": "f_soul_well", "name": "Puits d'âmes", "a": "magnet", "b": "xp_gain", "cost": 300,
+		"desc": "Toutes les 20 s, toutes les âmes au sol viennent à toi.", "bonus": [20, 20, 20, 20]},
+	{"id": "f_bastion", "name": "Bastion vivant", "a": "max_health", "b": "armor", "cost": 350,
+		"desc": "Sous 30 % PV, dégâts subis −40 % pendant 4 s (30 s de recharge).", "bonus": [30, 30, 30, 30]},
+	{"id": "f_shadow_scythe", "name": "Faux d'ombre", "a": "dash_distance", "b": "dash_charges", "cost": 400,
+		"desc": "Le dash laisse une lame qui tourne 2 s et blesse les ennemis proches.", "bonus": [2, 2, 2, 2]},
+	{"id": "f_choir", "name": "Chœur", "a": "skill_echo", "b": "cooldown", "cost": 450,
+		"desc": "Une compétence relancée par l'Écho ne déclenche pas de recharge.", "bonus": [0, 0, 0, 0]},
+	{"id": "f_black_ritual", "name": "Rituel noir", "a": "skill_heal", "b": "skill_power", "cost": 500,
+		"desc": "Lancer une compétence coûte 5 % des PV actuels, mais +40 % de dégâts de compétence.", "bonus": [40, 40, 40, 40]},
+	{"id": "f_steel_storm", "name": "Tempête d'acier", "a": "pierce", "b": "knockback", "cost": 550,
+		"desc": "Un projectile qui traverse un ennemi repousse aussi les ennemis à moins de 2,5 m.", "bonus": [2.5, 2.5, 2.5, 2.5]},
+	{"id": "f_infinite_fervor", "name": "Ferveur infinie", "a": "skill_haste", "b": "skill_flow", "cost": 600,
+		"desc": "Chaque ennemi tué pendant la Ferveur la prolonge de 0,2 s.", "bonus": [0.2, 0.25, 0.3, 0.35]},
+]
+
 
 static func diamond_chance(_level := 1) -> float:
 	return DIAMOND_CHANCE
@@ -103,6 +129,42 @@ static func max_rank(id: String) -> int:
 	if u.is_empty():
 		return 0
 	return int(u.max) + (1 if id in GameData.relic()["max_bonus"] else 0)
+
+
+## Retrouve une fusion par son id ({} si introuvable).
+static func fusion_def(id: String) -> Dictionary:
+	for f in FUSIONS:
+		if f.id == id:
+			return f
+	return {}
+
+
+## Fusions disponibles en partie : recette connue, augments au rang requis
+## (mini(3, max_rank)), pas déjà prise. `known` : {id: rang} depuis le Reliquaire.
+static func fusion_ready(levels: Dictionary, known: Dictionary, taken: Array) -> Array:
+	var out := []
+	for f in FUSIONS:
+		var id: String = f.id
+		if id in taken or not known.has(id):
+			continue
+		var a: String = f.a
+		var b: String = f.b
+		var a_req := mini(3, max_rank(a))
+		var b_req := mini(3, max_rank(b))
+		if int(levels.get(a, 0)) >= a_req and int(levels.get(b, 0)) >= b_req:
+			out.append(f)
+	return out
+
+
+## Construit la carte de fusion (4e carte dorée).
+static func make_fusion(f: Dictionary, rank: int) -> Dictionary:
+	var color := Color(0.95, 0.78, 0.3)
+	return {
+		"id": f.id, "name": f.name, "desc": f.desc, "amount": float(rank),
+		"rarity": "gold", "rarity_name": "Fusion", "color": color, "preview": {},
+		"diamond": false, "fusion": true, "fusion_rank": rank,
+		"source_a": f.a, "source_b": f.b,
+	}
 
 
 ## Propose `count` améliorations différentes, chacune avec sa rareté.
@@ -301,6 +363,12 @@ static func apply(option: Dictionary, player: Node, weapon: Node, main: Node = n
 			if hs:
 				hs.cooldown_mult *= 0.5
 			weapon.fire_interval = maxf(weapon.fire_interval / 1.2, 0.06)
+		# --- fusions ---
+		"f_frenzy", "f_guillotine", "f_vampire_lord", "f_soul_well", "f_bastion", "f_shadow_scythe", "f_choir", "f_black_ritual", "f_steel_storm", "f_infinite_fervor":
+			var fusion_id: String = option.id
+			var rank: int = int(option.get("fusion_rank", 0))
+			if main != null and main.has_method("apply_fusion"):
+				main.apply_fusion(fusion_id, rank)
 
 
 ## Textes des améliorations d'arme pour l'épée du chevalier (même effet, autres mots).

@@ -30,6 +30,8 @@ const MAX_DYING := 12
 static var _flash_mat: StandardMaterial3D
 static var _numbers_frame := -1
 static var _numbers_count := 0
+## Guillotine : rang de la fusion (-1 = inactive).
+static var guillotine_rank := -1
 
 @export var move_speed := 4.6
 @export var max_health := 1.0
@@ -183,7 +185,8 @@ func _physics_process(delta: float) -> void:
 
 
 ## `knockback` : poussée horizontale reçue (direction du coup x force).
-func take_damage(amount: float, knockback := Vector3.ZERO) -> void:
+## `element` : réservé aux dégâts élémentaires ; `is_crit` : coup critique (Guillotine).
+func take_damage(amount: float, knockback := Vector3.ZERO, _element := "", is_crit := false) -> void:
 	if health <= 0.0:
 		return
 	if puppet:
@@ -192,7 +195,11 @@ func take_damage(amount: float, knockback := Vector3.ZERO) -> void:
 	health -= amount
 	Sound.play("hit")
 	_hit_feedback(amount, knockback)
-	if health <= 0.0:
+	var killed := health <= 0.0
+	if is_crit and guillotine_rank >= 0 and health > 0.0 and health <= max_health * 0.15 and not is_guardian():
+		health = 0.0
+		killed = true
+	if killed:
 		Sound.play("death")
 		_drop_gem()
 		died.emit(self)
@@ -495,6 +502,11 @@ static func _build_merged(parts: Array[MeshInstance3D]) -> ArrayMesh:
 			flags = Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, merged, [], {}, flags)
 	return out
+
+
+## Vrai si l'ennemi est un gardien (pas affecté par Guillotine).
+func is_guardian() -> bool:
+	return is_in_group("bosses") or is_in_group("guardians")
 
 
 ## Vrai si `target` est à hauteur de contact (ni au-dessus de la tête, ni en dessous).

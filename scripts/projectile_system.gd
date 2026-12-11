@@ -48,6 +48,10 @@ var _angle := PackedFloat32Array()
 var _pierce := PackedInt32Array()
 var _look := PackedInt32Array()
 var _cosmetic := PackedByteArray()
+## Coup critique du projectile (Guillotine).
+var _crit := PackedByteArray()
+## Fusion Tempête d'acier : rang (-1 = inactive).
+static var steel_storm_rank := -1
 ## Ennemis déjà touchés (projectiles perforants seulement), et cible du guidage.
 var _hits: Array = []
 var _targets: Array = []
@@ -141,7 +145,8 @@ func _orient(look_i: int, dir: Vector3, angle: float) -> Basis:
 
 ## Lance un projectile. `cosmetic` : tir d'un allié rejoué pour l'image (aucun dégât).
 func spawn(origin: Vector3, direction: Vector3, look: int, speed: float, damage: float,
-		pierce: int, knockback: float, homing := 0.0, spin := 0.0, cosmetic := false, lifetime := 2.0) -> void:
+		pierce: int, knockback: float, homing := 0.0, spin := 0.0, cosmetic := false,
+		lifetime := 2.0, is_crit := false) -> void:
 	_pos.append(origin)
 	_dir.append(direction.normalized())
 	_speed.append(speed)
@@ -157,6 +162,7 @@ func spawn(origin: Vector3, direction: Vector3, look: int, speed: float, damage:
 	_pierce.append(pierce)
 	_look.append(look)
 	_cosmetic.append(1 if cosmetic else 0)
+	_crit.append(1 if is_crit else 0)
 	_hits.append(null)
 	_targets.append(null)
 	_seek.append(0.0)
@@ -179,6 +185,7 @@ func _remove(i: int) -> void:
 		_pierce[i] = _pierce[last]
 		_look[i] = _look[last]
 		_cosmetic[i] = _cosmetic[last]
+		_crit[i] = _crit[last]
 		_hits[i] = _hits[last]
 		_targets[i] = _targets[last]
 		_seek[i] = _seek[last]
@@ -197,6 +204,7 @@ func _remove(i: int) -> void:
 	_pierce.resize(last)
 	_look.resize(last)
 	_cosmetic.resize(last)
+	_crit.resize(last)
 	_hits.resize(last)
 	_targets.resize(last)
 	_seek.resize(last)
@@ -309,7 +317,7 @@ func _collide(i: int, pos: Vector3) -> bool:
 		if hits != null and e in hits:
 			continue
 		if _cosmetic[i] == 0:
-			e.take_damage(_damage[i], _dir[i] * _knock[i])
+			e.take_damage(_damage[i], _dir[i] * _knock[i], "", _crit[i] == 1)
 		if _pierce[i] <= 0:
 			return true
 		_pierce[i] -= 1
@@ -317,7 +325,32 @@ func _collide(i: int, pos: Vector3) -> bool:
 			_hits[i] = [e]
 		else:
 			hits.append(e)
+		if steel_storm_rank >= 0:
+			_steel_storm_push(pos)
 	return false
+
+
+## Tempête d'acier : après avoir traversé un ennemi, repousse les voisins
+## (grille des ennemis de l'image : seulement la case du coup et ses voisines).
+func _steel_storm_push(pos: Vector3) -> void:
+	var radius := 2.5
+	var cx := floori(pos.x / CELL)
+	var cz := floori(pos.z / CELL)
+	for gx in range(cx - 1, cx + 2):
+		for gz in range(cz - 1, cz + 2):
+			var cell = _grid.get(_cell_key(gx, gz))
+			if cell == null:
+				continue
+			for idx in cell:
+				var ep := _e_pos[idx]
+				var d := Vector3(ep.x - pos.x, 0.0, ep.z - pos.z)
+				var dist := d.length()
+				if dist < 0.05 or dist > radius:
+					continue
+				var enemy = _e_nodes[idx]
+				# Recul seulement (pas de dégâts) ; l'hôte a l'autorité sur les ennemis.
+				if is_instance_valid(enemy) and not enemy.get("puppet") and "_knock" in enemy:
+					enemy._knock += d / dist * 6.0 * float(enemy.get("knockback_scale"))
 
 
 ## Infléchit la trajectoire vers l'ennemi le plus proche (recherché 4 fois par seconde).

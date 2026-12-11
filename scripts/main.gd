@@ -13,6 +13,7 @@ const DeathFeast := preload("res://scripts/death_feast.gd")
 const Bench := preload("res://scripts/bench.gd")
 const CreatureTest := preload("res://scripts/creature_test.gd")
 const ProjectileSystem := preload("res://scripts/projectile_system.gd")
+const EnemyScript := preload("res://scripts/enemy.gd")
 const EnemyRenderer := preload("res://scripts/enemy_renderer.gd")
 const Braises := preload("res://scripts/braises.gd")
 const BUFF_DURATION := 8.0
@@ -63,6 +64,12 @@ var _reroll_captured := false
 var _choose_captured := false
 var _next_diamond := false
 var event_successes := 0
+## Fusions : rangs obtenus en partie et suivi.
+var fusions := {}
+var _fusions_taken: Array = []
+var _last_fusion_level := -1  # tranche de 10 niveaux de la dernière fusion
+## Test automatique : fusion appliquée et vérifiée.
+var _fusion_smoke_ok := false
 
 @onready var _player: CharacterBody3D = $Player
 @onready var _weapon: Node3D = $Player/AutoWeapon
@@ -96,6 +103,13 @@ func _ready() -> void:
 	if forced != "":
 		GameData.selected_class = forced
 	_apply_class(GameData.get_class_data(GameData.selected_class))
+	# Effets de fusion portés par des variables statiques : remis à zéro à chaque partie.
+	EnemyScript.guillotine_rank = -1
+	ProjectileSystem.steel_storm_rank = -1
+	# Fusion de test (voir README) : --fusion=<id> applique directement la fusion.
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--fusion="):
+			_apply_fusion_test(arg.substr(9))
 	# Relances et Bannir du Reliquaire.
 	rerolls = 3 + GameData.relic()["rerolls"]
 	banishes = GameData.relic()["banish"]
@@ -215,6 +229,12 @@ func _process(delta: float) -> void:
 		if _storm_timer <= 0.0:
 			_storm_timer = STORM_INTERVAL
 			_storm_strike()
+	if fusions.has("f_soul_well") and not _run_over:
+		_soul_well_timer -= delta
+		if _soul_well_timer <= 0.0:
+			_soul_well_timer = _soul_well_interval
+			for gem in get_tree().get_nodes_in_group("gems"):
+				gem.attract()
 	if combo > 0:
 		_combo_timer -= delta
 		if _combo_timer <= 0.0:
@@ -305,7 +325,7 @@ func _on_player_leveled_up(_level: int) -> void:
 		_offer_upgrades()
 
 
-func _offer_upgrades(with_sound := true, forced_rarity := "", force_diamond := false) -> void:
+func _offer_upgrades(with_sound := true, forced_rarity := "", force_diamond := false, keep_fusion: Variant = null) -> void:
 	var bonus_title := false
 	if forced_rarity != "" or force_diamond:
 		bonus_title = true
@@ -316,6 +336,16 @@ func _offer_upgrades(with_sound := true, forced_rarity := "", force_diamond := f
 	options = options.map(func(o): return Upgrades.for_weapon(o, _weapon.style))
 	for o in options:
 		o.preview = Upgrades.preview(o, _player, _weapon, self)
+	# Fusion : une par tranche de 10 niveaux, reproposée tant qu'elle n'est pas prise.
+	var window: int = int(_player.level) / 10
+	if window > _last_fusion_level and keep_fusion == null:
+		var ready_fusions := Upgrades.fusion_ready(upgrade_levels, GameData.relic()["fusions"], _fusions_taken)
+		if not ready_fusions.is_empty():
+			var fusion_def: Dictionary = ready_fusions[0]
+			var fusion_rank: int = GameData.fusion_rank(fusion_def.id)
+			options.append(Upgrades.make_fusion(fusion_def, fusion_rank))
+	if keep_fusion != null:
+		options.append(keep_fusion)
 	_current_options = options
 	if options.is_empty():
 		# Tout est au maximum : un soin complet à la place.
@@ -346,7 +376,12 @@ func _on_reroll() -> void:
 	if rerolls <= 0:
 		return
 	rerolls -= 1
-	_offer_upgrades(false)
+	var keep_fusion: Variant = null
+	for o in _current_options:
+		if o.get("fusion", false):
+			keep_fusion = o
+			break
+	_offer_upgrades(false, "", false, keep_fusion)
 
 
 ## Bannir : retire l'option choisie des propositions, conserve les deux autres,
@@ -354,6 +389,8 @@ func _on_reroll() -> void:
 func _on_banish(index: int) -> void:
 	if banishes <= 0 or index < 0 or index >= _current_options.size():
 		return
+	if _current_options[index].get("fusion", false):
+		return  # On ne bannit pas une carte de fusion.
 	var banned_id: String = _current_options[index].id
 	_banished.append(banned_id)
 	banishes -= 1
@@ -389,6 +426,9 @@ func _on_banish(index: int) -> void:
 
 func _on_upgrade_chosen(option: Dictionary) -> void:
 	_apply_upgrade(option)
+	if option.get("fusion", false):
+		_last_fusion_level = int(_player.level) / 10
+		_fusions_taken.append(option.id)
 	_pending_levels -= 1
 	if _pending_levels > 0:
 		_offer_upgrades()
@@ -401,6 +441,9 @@ func _on_upgrade_chosen(option: Dictionary) -> void:
 ## joueur, ouvre le menu pause, affiche l'état de la partie, enregistre des
 ## captures puis quitte.
 var _smoke_save := {}
+## Timer du Puits d'âmes (fusion).
+var _soul_well_timer := 0.0
+var _soul_well_interval := 20.0
 
 
 func _run_smoke_test() -> void:
@@ -675,6 +718,12 @@ func _smoke_test_zones() -> void:
 	else:
 		print("SMOKE events ok=false (no Events node)")
 
+	# Fusions : Frénésie et Tempête d'acier quelques secondes.
+	_apply_fusion_test("f_frenzy")
+	_apply_fusion_test("f_steel_storm")
+	await get_tree().create_timer(3.0).timeout
+	_fusion_smoke_ok = _weapon.frenzy_rank >= 0 and ProjectileSystem.steel_storm_rank >= 0 		and fusions.has("f_frenzy") and fusions.has("f_steel_storm")
+	print("SMOKE fusion ok=%s" % _fusion_smoke_ok)
 	# Charge maximale : rythme d'apparition au plus haut pendant 8 s.
 	_player._invulnerable_time = 999.0
 	_spawner.elapsed = 900.0
@@ -699,6 +748,21 @@ func _on_upgrade_chosen_silent(id: String, rarity := "bronze") -> void:
 	_apply_upgrade(Upgrades.make_by_id(id, rarity))
 
 
+## Applique directement une fusion (test --fusion=<id>) : met les sources au rang requis
+## puis applique la fusion sans passer par le menu.
+func _apply_fusion_test(id: String) -> void:
+	var f := Upgrades.fusion_def(id)
+	if f.is_empty():
+		return
+	var a: String = f.a
+	var b: String = f.b
+	upgrade_levels[a] = mini(3, Upgrades.max_rank(a))
+	upgrade_levels[b] = mini(3, Upgrades.max_rank(b))
+	var option := Upgrades.make_fusion(f, 0)
+	_apply_upgrade(option)
+	print("FUSION test applied: %s" % id)
+
+
 func _apply_upgrade(option: Dictionary) -> void:
 	Upgrades.apply(option, _player, _weapon, self)
 	upgrade_levels[option.id] = upgrade_levels.get(option.id, 0) + 1
@@ -706,6 +770,35 @@ func _apply_upgrade(option: Dictionary) -> void:
 		_diamonds_taken += 1
 		_hud.show_toast("Bénédiction de diamant
 %s" % option.name)
+
+
+## Applique l'effet propre d'une fusion (les augments sources restent inchangés).
+func apply_fusion(id: String, rank: int) -> void:
+	fusions[id] = rank
+	if not id in _fusions_taken:
+		_fusions_taken.append(id)
+	match id:
+		"f_frenzy":
+			_weapon.frenzy_rank = rank
+		"f_guillotine":
+			EnemyScript.guillotine_rank = rank
+		"f_vampire_lord":
+			_player.shield_max = _player.max_health * 0.25
+		"f_soul_well":
+			_soul_well_timer = 20.0
+		"f_bastion":
+			_player.bastion_rank = rank
+		"f_shadow_scythe":
+			_player.faux_rank = rank
+		"f_choir":
+			_skills.choir_rank = rank
+		"f_black_ritual":
+			_skills.black_ritual_rank = rank
+			_skills.power_mult *= 1.4 + 0.1 * rank
+		"f_steel_storm":
+			ProjectileSystem.steel_storm_rank = rank
+		"f_infinite_fervor":
+			_skills.fervor_rank = rank
 
 
 # ---------- sensations ----------

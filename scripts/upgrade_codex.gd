@@ -80,6 +80,17 @@ func setup(levels: Dictionary, weapon_style: String, in_run: bool) -> void:
 	body.add_child(dgrid)
 	for d in Upgrades.DIAMONDS:
 		dgrid.add_child(_diamond_card(d, levels.has(d.id), in_run))
+
+	body.add_child(_section("Fusions  ·  %d" % Upgrades.FUSIONS.size(),
+			"Deux augments au rang 3 peuvent fusionner en une carte unique. Les recettes se débloquent au Reliquaire."))
+	var fgrid := GridContainer.new()
+	fgrid.columns = 2
+	fgrid.add_theme_constant_override("h_separation", 12)
+	fgrid.add_theme_constant_override("v_separation", 10)
+	body.add_child(fgrid)
+	for f in Upgrades.FUSIONS:
+		fgrid.add_child(_fusion_card(f, in_run))
+
 	close.grab_focus()
 
 
@@ -193,3 +204,29 @@ func _section(title: String, text: String) -> Control:
 
 func _num(x: float) -> String:
 	return ("%d" % roundi(x)) if is_equal_approx(x, roundf(x)) else ("%.1f" % x).replace(".", ",")
+
+
+## Carte d'une fusion : recette connue ou « ??? ».
+func _fusion_card(f: Dictionary, in_run: bool) -> Control:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var known: bool = GameData.fusion_known(f.id)
+	var style := UI.box_style(Color(0.08, 0.07, 0.06, 0.95),
+			Color(0.95, 0.78, 0.3) if known else Color(0.25, 0.2, 0.14))
+	card.add_theme_stylebox_override("panel", style)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	card.add_child(box)
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	var name_label := UI.label(f.name if known else "???", 17, Color(0.95, 0.78, 0.3) if known else UI.BONE_DIM)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(name_label)
+	if known:
+		var a_name: String = Upgrades.base_def(f.a).get("name", "???")
+		var b_name: String = Upgrades.base_def(f.b).get("name", "???")
+		head.add_child(UI.label("%s + %s" % [a_name, b_name], 13, UI.BONE_DIM))
+	var desc := UI.label(f.desc, 14, UI.BONE)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(desc)
+	return card

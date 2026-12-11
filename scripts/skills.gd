@@ -147,6 +147,11 @@ var flow_per_kill := 0.0
 var ritual := false
 var twin := false
 var _haste_token := 0
+var _haste_remaining := 0.0
+## Fusions : rangs (choir, rituel noir, ferveur infinie).
+var choir_rank := -1
+var black_ritual_rank := -1
+var fervor_rank := -1
 var _player: CharacterBody3D
 var _weapon: Node3D
 ## Visée en cours : emplacement maintenu (-1 : aucun), durée d'appui, point visé.
@@ -174,6 +179,10 @@ func max_cooldown(i: int) -> float:
 func _physics_process(delta: float) -> void:
 	for i in cooldowns.size():
 		cooldowns[i] = maxf(cooldowns[i] - delta * tick_mult, 0.0)
+	if _haste_remaining > 0.0:
+		_haste_remaining -= delta
+		if _haste_remaining <= 0.0:
+			_weapon.cast_rate_mult = 1.0
 	if _player == null or _player.is_dead or _player.frozen:
 		if _aiming >= 0:
 			_end_aim()
@@ -195,9 +204,16 @@ func use(i: int) -> bool:
 	if i >= skills.size() or cooldowns[i] > 0.0 or _player.is_dead:
 		return false
 	cooldowns[i] = max_cooldown(i)
+	if black_ritual_rank >= 0 and _player.health > 1.0:
+		var hp_cost: float = _player.health * 0.05
+		_player.health = maxf(_player.health - hp_cost, 1.0)
+		_player.health_changed.emit(_player.health, _player.max_health)
 	_cast(skills[i].id)
 	Sound.play("skill")
-	if twin or (echo_chance > 0.0 and randf() < echo_chance):
+	var echoed := echo_chance > 0.0 and randf() < echo_chance
+	if echoed and choir_rank >= 0:
+		cooldowns[i] = 0.0  # Chœur : la relance de l'Écho ne coûte pas de recharge
+	if twin or echoed:
 		var id: String = skills[i].id
 		var aim: Variant = _aim_at
 		_after(0.45, func() -> void:
@@ -216,11 +232,7 @@ func _cast(id: String) -> void:
 		_player.heal(heal_on_cast)
 	if haste_on_cast > 0.0:
 		_weapon.cast_rate_mult = 1.0 + haste_on_cast
-		_haste_token += 1
-		var token := _haste_token
-		_after(3.0, func() -> void:
-			if token == _haste_token:
-				_weapon.cast_rate_mult = 1.0)
+		_haste_remaining = 3.0
 	if ritual:
 		_hit_radius(_player.global_position, 6.0, _dmg() * 5.0, 14.0)
 		_boom(_player.global_position, 6.0, Color(0.7, 0.5, 1.0), 0.15, 0.35)
@@ -231,6 +243,9 @@ func on_kill() -> void:
 	if flow_per_kill > 0.0:
 		for k in cooldowns.size():
 			cooldowns[k] = maxf(cooldowns[k] - flow_per_kill, 0.0)
+	if fervor_rank >= 0 and _haste_remaining > 0.0:
+		_haste_remaining += 0.2 + 0.05 * fervor_rank
+		_haste_remaining = minf(_haste_remaining, 10.0)
 
 
 # ---------- outils communs ----------
