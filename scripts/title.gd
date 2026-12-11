@@ -865,7 +865,7 @@ func _build_tavern_view() -> Control:
 	_tavern_prompt = UI.label("", 26, UI.GOLD)
 	_tavern_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bottom.add_child(_tavern_prompt)
-	var keys := UI.label("ZQSD / flèches : se déplacer   ·   E ou Entrée : parler, utiliser   ·   Échap : menu", 14, UI.BONE_DIM)
+	var keys := UI.label("ZQSD : se déplacer   ·   Maj : courir   ·   clic droit : tourner la caméra   ·   molette : zoom   ·   E : parler, utiliser   ·   Échap : menu", 14, UI.BONE_DIM)
 	keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bottom.add_child(keys)
 	return root

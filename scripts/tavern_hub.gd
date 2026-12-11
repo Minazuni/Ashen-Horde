@@ -11,6 +11,7 @@ const MODEL_SCALE := 0.78
 
 const LAYOUT := "C"
 const SPEED := 5.0
+const SPRINT_SPEED := 9.0
 const RADIUS := 0.35
 const PITCH := 52.0
 
@@ -27,14 +28,18 @@ var _near := -1
 var _dist := 12.0
 var _moving := false
 var _active := false
+var _yaw := 0.0
+var _pitch := deg_to_rad(PITCH)
+var _walls: Array = []
 
 
 func _ready() -> void:
 	var L: Dictionary = Layouts.LAYOUTS[LAYOUT]
-	var world := Layouts.build(LAYOUT, true, false)
+	var world := Layouts.build(LAYOUT, false, false)
 	add_child(world)
 	_stations = L.get("stations", [])
 	_collect_obstacles(world)
+	_collect_walls(world)
 	var env := Environment.new()
 	# Nuit brumeuse : ciel sombre, brouillard qui noie les alentours au loin.
 	var sky_mat := ProceduralSkyMaterial.new()
@@ -99,20 +104,37 @@ func set_class(c: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var move := Vector3(input.x, 0, input.y)
+	var cam_forward := Vector3(hero.position.x - camera.position.x, 0, hero.position.z - camera.position.z)
+	if cam_forward.length() < 0.001:
+		cam_forward = Vector3(0, 0, -1)
+	cam_forward = cam_forward.normalized()
+	var cam_right := Vector3(-cam_forward.z, 0, cam_forward.x)
+	var move := cam_forward * (-input.y) + cam_right * input.x
+	var speed := SPEED if not Input.is_physical_key_pressed(KEY_SHIFT) else SPRINT_SPEED
 	if move.length() > 0.05:
-		var p := Vector2(hero.position.x, hero.position.z) + Vector2(move.x, move.z) * SPEED * delta
+		var p := Vector2(hero.position.x, hero.position.z) + Vector2(move.x, move.z) * speed * delta
 		p = _resolve(p)
 		hero.position = Vector3(p.x, 0, p.y)
 		hero.rotation.y = lerp_angle(hero.rotation.y, atan2(-move.x, -move.z), 1.0 - exp(-14.0 * delta))
-		hero.play("Running_A", 0.12, 1.0)
+		# Shift : course ; sinon marche (ou course ralentie si le modèle n'a pas de marche).
+		if speed == SPRINT_SPEED:
+			hero.play("Running_A", 0.12, 1.15)
+		elif hero.anim and hero.anim.has_animation("Walking_A"):
+			hero.play("Walking_A", 0.12, 1.0)
+		else:
+			hero.play("Running_A", 0.12, 0.7)
 	else:
 		hero.play("Idle", 0.2)
 	_place_camera(1.0 - exp(-8.0 * delta))
 	_update_prompt()
+	_update_walls(delta)
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		_yaw -= event.relative.x * 0.005
+		_pitch -= event.relative.y * 0.005
+		_pitch = clampf(_pitch, deg_to_rad(30.0), deg_to_rad(75.0))
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_dist = maxf(_dist - 1.0, 7.0)
@@ -126,10 +148,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _place_camera(weight: float) -> void:
-	var p := deg_to_rad(PITCH)
-	var goal := hero.position + Vector3(0, 1.2 + _dist * sin(p), _dist * cos(p))
+	var dir := Vector3(sin(_yaw) * cos(_pitch), sin(_pitch), cos(_yaw) * cos(_pitch))
+	var goal := hero.position + dir * _dist + Vector3(0, 1.2, 0)
 	camera.position = camera.position.lerp(goal, weight)
-	camera.look_at(camera.position + Vector3(0, -sin(p), -cos(p)))
+	camera.look_at(hero.position + Vector3(0, 1.2, 0))
 
 
 ## L'échoppe la plus proche dans son rayon d'usage.
@@ -146,6 +168,32 @@ func _update_prompt() -> void:
 	if best != _near:
 		_near = best
 		prompt_changed.emit("" if best < 0 else String(_stations[best][4]))
+
+
+## Inventaire des murs hauts (métadonnées « wall » avec wall_h >= 2.0).
+func _collect_walls(world: Node3D) -> void:
+	for child in world.get_children():
+		if not child is Node3D or not child.get_meta("wall", false):
+			continue
+		var h: float = child.get_meta("wall_h", 0.0)
+		if h >= 2.0:
+			_walls.append(child)
+
+
+## Abaisse en douceur les murs hauts qui se trouvent entre la caméra et le héros.
+func _update_walls(delta: float) -> void:
+	var hero_pos: Vector3 = hero.position
+	var cam_dir := Vector3(camera.position.x - hero_pos.x, 0, camera.position.z - hero_pos.z)
+	if cam_dir.length() < 0.001:
+		cam_dir = Vector3(0, 0, -1)
+	cam_dir = cam_dir.normalized()
+	for wall in _walls:
+		var to_wall := Vector3(wall.position.x - hero_pos.x, 0, wall.position.z - hero_pos.z)
+		var dist := to_wall.length()
+		var target := 1.0
+		if dist > 0.001 and dist < 14.0 and to_wall.normalized().dot(cam_dir) > 0.35:
+			target = 0.25
+		wall.scale.y = lerpf(wall.scale.y, target, 1.0 - exp(-8.0 * delta))
 
 
 ## Rectangles au sol (xz) des murs et du mobilier, d'après leurs maillages.

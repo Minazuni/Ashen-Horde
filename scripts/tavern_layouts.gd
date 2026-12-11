@@ -177,8 +177,11 @@ static func build(id: String, cutaway := false, zones := false) -> Node3D:
 			h = minf(h, 1.0)
 		var wall := P.wall(a.distance_to(b) + 0.4, h)
 		var mid := (a + b) * 0.5
-		wall.position = Vector3(mid.x, 0, mid.y)
+		var y_off := 0.012 if absf(a.x - b.x) < 0.001 else 0.0
+		wall.position = Vector3(mid.x, y_off, mid.y)
 		wall.rotation.y = -(b - a).angle()
+		wall.set_meta("wall", true)
+		wall.set_meta("wall_h", h)
 		root.add_child(wall)
 	for p in L.props:
 		var n := P.make(p[0], p[4] if p.size() > 4 else null)

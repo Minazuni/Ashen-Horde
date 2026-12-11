@@ -484,10 +484,11 @@ static func wall(length: float, h := 4.0, door := 0.0) -> Node3D:
 		var w: float = s[1]
 		box(n, Vector3(w, 1.0, 0.5), Vector3(cx, 0.5, 0), STONE_DARK)
 		if h > 1.0:
-			box(n, Vector3(w, h - 1.0, 0.4), Vector3(cx, 1.0 + (h - 1.0) * 0.5, 0), Color(0.6, 0.55, 0.47))
+			var wall_h := h - 1.0 - 0.22
+			box(n, Vector3(w, wall_h, 0.4), Vector3(cx, 1.0 + wall_h * 0.5, 0), Color(0.6, 0.55, 0.47))
 			var x := cx - w * 0.5 + 0.1
 			while x <= cx + w * 0.5 - 0.05:
-				box(n, Vector3(0.22, h - 1.0, 0.46), Vector3(x, 1.0 + (h - 1.0) * 0.5, 0), WOOD_DARK)
+				box(n, Vector3(0.22, wall_h, 0.46), Vector3(x, 1.0 + wall_h * 0.5, 0), WOOD_DARK)
 				x += 2.0
 			box(n, Vector3(w, 0.22, 0.46), Vector3(cx, h - 0.11, 0), WOOD_DARK)
 			box(n, Vector3(w, 0.18, 0.46), Vector3(cx, 1.05, 0), WOOD_DARK)
