@@ -9,6 +9,7 @@ extends Node3D
 @onready var _moon: DirectionalLight3D = $Moon
 const Terrain := preload("res://scripts/terrain.gd")
 const Weather := preload("res://scripts/weather.gd")
+const Braises := preload("res://scripts/braises.gd")
 ## Maillage du sol : un point tous les MESH_STEP m sur 2 x MESH_HALF m de côté.
 const MESH_STEP := 2.0
 const MESH_HALF := 200.0
@@ -175,7 +176,7 @@ func apply_zone(def: Dictionary, zone: int) -> void:
 	_env.fog_light_color = def.fog
 	_env.volumetric_fog_albedo = def.albedo
 	_env.ambient_light_color = def.ambient
-	_env.fog_density = 0.02 + 0.003 * mini(zone - 1, 4)
+	_env.fog_density = (0.02 + 0.003 * mini(zone - 1, 4)) * Braises.fog_mult(GameData.run_braises)
 	_moon.light_color = def.moon
 	# Sol de la carte.
 	var ground := $Ground/MeshInstance3D.get_active_material(0) as ShaderMaterial

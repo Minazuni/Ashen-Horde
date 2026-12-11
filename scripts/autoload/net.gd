@@ -19,7 +19,7 @@ signal disconnected(reason: String)
 ## Version du protocole réseau. À incrémenter dès qu'une RPC, le format d'un snapshot ou
 ## une table de contenu partagée (classes, améliorations, ennemis, cartes, événements…)
 ## change : l'hôte refuse les joueurs d'une autre version.
-const NET_VERSION := 1
+const NET_VERSION := 2
 const DEFAULT_PORT := 24680
 const MAX_PLAYERS := 6
 const GAME_SCENE := "res://scenes/main.tscn"
@@ -73,6 +73,14 @@ func player_name() -> String:
 
 func display_name(id: int) -> String:
 	return players.get(id, {}).get("name", "Joueur %d" % id)
+
+
+## Corruption du groupe : la plus haute des joueurs, plafonnée à 2.
+func group_corruption() -> int:
+	var max_corr := 0
+	for id in players:
+		max_corr = maxi(max_corr, int(players[id].get("corruption", 0)))
+	return clampi(max_corr, 0, 2)
 
 
 # ---------- salon ----------
@@ -168,12 +176,19 @@ func start_game() -> void:
 	# Ordre des cartes tiré par l'hôte, le même pour tout le groupe.
 	GameData.reset_run_maps()
 	GameData.run_map(1)
-	_begin.rpc(GameData.map_order)
-	_begin(GameData.map_order)
+	# Braises choisies par l'hôte, corruption du groupe (la plus haute).
+	var braises: Array = []
+	for id in GameData.data.get("braises", []):
+		if not GameData.Braises.get_braise(id).is_empty():
+			braises.append(id)
+	var corruption := group_corruption()
+	_begin.rpc(GameData.map_order, braises, corruption)
+	_begin(GameData.map_order, braises, corruption)
 
 
 func _my_info() -> Dictionary:
 	return {"name": player_name(), "class": GameData.selected_class,
+		"corruption": GameData.corruption_level(),
 		"version": NET_VERSION, "game": GameData.GAME_VERSION}
 
 
@@ -230,7 +245,8 @@ func _register(info: Dictionary) -> void:
 	if not players.has(id) and players.size() >= MAX_PLAYERS:
 		_refused.rpc_id(id, "Le salon est plein (%d joueurs)." % MAX_PLAYERS)
 		return
-	players[id] = {"name": str(info.get("name", "Joueur")).left(16), "class": str(info.get("class", "knight"))}
+	players[id] = {"name": str(info.get("name", "Joueur")).left(16), "class": str(info.get("class", "knight")),
+		"corruption": clampi(int(info.get("corruption", 0)), 0, 2)}
 	_sync_lobby.rpc(players)
 	lobby_changed.emit()
 
@@ -247,8 +263,10 @@ func _sync_lobby(list: Dictionary) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _begin(order: Array) -> void:
+func _begin(order: Array, braises: Array = [], corruption := 0) -> void:
 	GameData.map_order = order.duplicate()
+	GameData.run_braises = braises.duplicate()
+	GameData.run_corruption = clampi(int(corruption), 0, 2)
 	if game and game.main:
 		game.main._end_run()  # relance : la partie finie compte dans les records
 	in_game = true

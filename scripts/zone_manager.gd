@@ -15,6 +15,7 @@ const Boss := preload("res://scripts/boss.gd")
 const Portal := preload("res://scripts/portal.gd")
 const Pickup := preload("res://scripts/pickup.gd")
 const Explosion := preload("res://scripts/explosion.gd")
+const Braises := preload("res://scripts/braises.gd")
 const GEM_SCENE := preload("res://scenes/xp_gem.tscn")
 const DEATH_FX := preload("res://scenes/death_puff.tscn")
 
@@ -110,6 +111,9 @@ func spawn_boss(info := {}) -> void:
 	boss.gem_scene = GEM_SCENE
 	boss.death_fx = DEATH_FX
 	boss.pickup_chance = 0.0
+	if info.is_empty():  # hôte uniquement, pas une copie reçue
+		boss.max_health *= Braises.boss_hp_mult(GameData.run_braises)
+		boss.attack_every *= Braises.boss_every_mult(GameData.run_braises)
 	var a := randf() * TAU
 	var pos := _player.global_position + Vector3(cos(a), 0.0, sin(a)) * 14.0
 	pos.x = clampf(pos.x, -45.0, 45.0)
@@ -146,7 +150,11 @@ func _on_boss_died(dead: Node3D) -> void:
 	_burst(pos, current().tint, 7.0)
 	get_tree().call_group("camera_rig", "shake", 0.8)
 	# Récompenses : un cœur garanti et deux objets au hasard.
-	var kinds := ["heart", Pickup.random_kind(), Pickup.random_kind()]
+	var kinds: Array = []
+	if Braises.has(GameData.run_braises, "no_respite"):
+		kinds = [Pickup.random_kind(), Pickup.random_kind(), Pickup.random_kind()]
+	else:
+		kinds = ["heart", Pickup.random_kind(), Pickup.random_kind()]
 	for i in kinds.size():
 		var p := Pickup.new()
 		p.kind = kinds[i]

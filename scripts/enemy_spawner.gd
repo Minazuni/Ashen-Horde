@@ -1,5 +1,6 @@
 extends Node3D
 const Terrain := preload("res://scripts/terrain.gd")
+const Braises := preload("res://scripts/braises.gd")
 ## Fait apparaître des ennemis en cercle autour du joueur.
 ## Le rythme et la taille des vagues augmentent avec le temps ; la zone en cours
 ## multiplie la vie, la vitesse, les dégâts, le rythme et l'XP des ennemis.
@@ -147,6 +148,10 @@ func set_zone(hp: float, speed: float, rate: float, xp: float, damage: float) ->
 	var extra := Net.player_count() - 1
 	hp *= 1.0 + 0.5 * extra
 	rate *= 1.0 + 0.35 * extra
+	# Braises et corruption.
+	hp *= Braises.hp_mult(GameData.run_braises, GameData.run_corruption)
+	speed *= Braises.speed_mult(GameData.run_braises)
+	damage *= Braises.damage_mult(GameData.run_braises, GameData.run_corruption)
 	hp_mult = hp
 	speed_mult = speed
 	rate_mult = rate
@@ -193,6 +198,13 @@ func spawn_at(pos: Vector3, kind := "") -> Node3D:
 	# en plus d'ennemis, la montée de niveau s'emballait.
 	var xp: float = enemy.xp_value * xp_k * xp_mult * density
 	enemy.xp_value = maxi(1, int(xp) + (1 if randf() < xp - int(xp) else 0))
+	# Élite : un ennemi sur 30 (si la Braise est allumée), sauf si un type précis
+	# a été imposé (test automatique) ; on n'augmente pas le nombre d'ennemis.
+	if kind == "" and randf() < Braises.elite_chance(GameData.run_braises):
+		enemy.set_meta("elite", true)
+		enemy.max_health *= 3.0
+		enemy.contact_damage *= 1.3
+		enemy.xp_value *= 3
 	pos.x = clampf(pos.x, -arena_half_size, arena_half_size)
 	pos.z = clampf(pos.z, -arena_half_size, arena_half_size)
 	pos.y = Terrain.height(pos.x, pos.z) + 1.0

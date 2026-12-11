@@ -6,6 +6,7 @@ const UI := preload("res://scripts/ui_style.gd")
 const SettingsMenu := preload("res://scripts/settings_menu.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const Contracts := preload("res://scripts/contracts.gd")
+const Braises := preload("res://scripts/braises.gd")
 var _settings: Control
 const GAME_SCENE := "res://scenes/main.tscn"
 const CharacterModel := preload("res://scripts/character_model.gd")
@@ -34,6 +35,7 @@ var _class_view: Control
 var _challenge_view: Control
 var _codex_view: Control
 var _mp_view: Control
+var _braises_view: Control
 var _tavern_view: Control
 var _inspect_box: VBoxContainer
 var _inspected := ""
@@ -69,6 +71,7 @@ func _ready() -> void:
 	_tavern_view = _build_tavern_view()
 	_relic_view = _build_relic_view()
 	_contracts_view = _build_contracts_view()
+	_braises_view = _build_braises_view()
 	_mp_view = _build_mp_view()
 	_settings = SettingsMenu.new()
 	_ui.add_child(_settings)
@@ -118,7 +121,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _show(view: Control) -> void:
-	for v in [_main_view, _class_view, _challenge_view, _codex_view, _tavern_view, _relic_view, _mp_view, _contracts_view]:
+	for v in [_main_view, _class_view, _challenge_view, _codex_view, _tavern_view, _relic_view, _mp_view, _braises_view, _contracts_view]:
 		v.visible = v == view
 	if view == _class_view:
 		# Ouvre sur la dernière classe jouée (et met son bouton en focus).
@@ -135,6 +138,8 @@ func _show(view: Control) -> void:
 		_refresh_relic_content()
 	if view == _contracts_view:
 		_refresh_contracts_view()
+	if view == _braises_view:
+		_refresh_braises_view()
 	var first := _first_button(view)
 	if first:
 		first.grab_focus()
@@ -152,6 +157,7 @@ func _first_button(node: Node) -> Button:
 
 func _start_game(class_id: String) -> void:
 	GameData.selected_class = class_id
+	GameData.prepare_solo_run()
 	GameData.reset_run_maps()
 	get_tree().change_scene_to_file(GAME_SCENE)
 
@@ -590,6 +596,12 @@ func _inspect(class_id: String) -> void:
 				for j in items.size():
 					var other: Dictionary = GameData.Equipment.ITEMS[j]
 					_style_choice(items[j], j == index, not GameData.is_item_unlocked(other.id)))
+
+	# Choix des Braises en solo (au-dessus du bouton Jouer).
+	if not Net.active:
+		var braises_btn := UI.button("Braises : %s" % _braises_summary_short(), Vector2(0, 44))
+		braises_btn.pressed.connect(func(): _show(_braises_view))
+		_footer_box.add_child(braises_btn)
 
 	# Bas de la fiche : jouer, ou défi à relever.
 	if unlocked:
@@ -1122,6 +1134,98 @@ func _contract_card(c: Dictionary, index: int) -> Control:
 
 # ---------- test automatique ----------
 
+## Résumé court pour les boutons : « 2 allumée(s), +45 % de Cendres ».
+func _braises_summary_short() -> String:
+	var active: Array = GameData.data.get("braises", [])
+	var count := active.size()
+	var mult := Braises.ash_mult(active, GameData.corruption_level())
+	var pct := int(round((mult - 1.0) * 100))
+	return "%d allumée(s), +%d %% de Cendres" % [count, pct]
+
+
+## Vue de sélection des Braises (difficulté).
+func _build_braises_view() -> Control:
+	var root := _full_rect()
+	var center := CenterContainer.new()
+	root.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.panel_style(0.9))
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	panel.add_child(box)
+
+	var title := UI.label("LES BRAISES", 32, UI.GOLD)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var sub := UI.label("Allume des Braises pour rendre la partie plus dure. Chaque Braise augmente les Cendres gagnées.", 15, UI.BONE_DIM)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(sub)
+
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(700, 420)
+	box.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 10)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	list.name = "BraisesList"
+
+	var corruption := GameData.corruption_level()
+	var corruption_label := UI.label("Corruption : %d · portez un mythique pour l'allumer" % corruption, 14, UI.BONE_DIM)
+	corruption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(corruption_label)
+
+	var total_label := UI.label(("Cendres x%.2f" % Braises.ash_mult(GameData.data.get("braises", []), corruption)).replace(".", ","), 20, UI.GOLD)
+	total_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(total_label)
+
+	var back := UI.button("Retour", Vector2(200, 44))
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	back.pressed.connect(func(): _show(_mp_view if Net.active else _class_view))
+	box.add_child(back)
+
+	_refresh_braises_view()
+	return root
+
+
+## Reconstruit la liste des Braises et le total.
+func _refresh_braises_view() -> void:
+	if _braises_view == null:
+		return
+	var list: VBoxContainer = _braises_view.find_child("BraisesList", true, false) as VBoxContainer
+	if list == null:
+		return
+	for child in list.get_children():
+		child.queue_free()
+	var active: Array = GameData.data.get("braises", [])
+	for b in Braises.LIST:
+		var id: String = b.id
+		var chosen := id in active
+		var card := _choice_card(b.name, "+%d %% de Cendres" % int(b.bonus * 100), b.desc, false)
+		_style_choice(card, chosen, false)
+		_pick_on_click(card, func() -> void:
+			GameData.toggle_braise(id)
+			_refresh_braises_view())
+		list.add_child(card)
+	# Mise à jour du texte de corruption et du total.
+	var corruption := GameData.corruption_level()
+	var labels := _braises_view.find_children("*", "Label", true, false)
+	for l in labels:
+		if l.text.begins_with("Corruption :"):
+			l.text = "Corruption : %d · portez un mythique pour l'allumer" % corruption
+		elif l.text.begins_with("Cendres x"):
+			l.text = ("Cendres x%.2f" % Braises.ash_mult(active, corruption)).replace(".", ",")
+	var back: Button = _braises_view.find_child("Retour", true, false) as Button
+	if back and Net.active:
+		back.text = "Retour au salon"
+
+
 func _run_smoke_test() -> void:
 	await get_tree().create_timer(1.5).timeout
 	_save_screenshot("smoke_title.png")
@@ -1143,6 +1247,9 @@ func _run_smoke_test() -> void:
 	_toggle_class_lock("pyro")
 	_hover_class("ranger")
 	print("SMOKE class_lock held=%s after_unlock=%s" % [held, _inspected])
+	_show(_braises_view)
+	await get_tree().create_timer(0.5).timeout
+	_save_screenshot("smoke_braises.png")
 	_show(_challenge_view)
 	await get_tree().create_timer(0.5).timeout
 	_save_screenshot("smoke_challenges.png")
@@ -1233,6 +1340,8 @@ var _mp_players: VBoxContainer
 var _mp_info: Label
 var _mp_status: Label
 var _mp_start: Button
+var _mp_braises_label: Label
+var _mp_braises_button: Button
 var _mp_address: LineEdit
 var _mp_port: LineEdit
 
@@ -1314,6 +1423,16 @@ func _build_mp_view() -> Control:
 	_mp_players = VBoxContainer.new()
 	_mp_players.add_theme_constant_override("separation", 4)
 	_mp_lobby_box.add_child(_mp_players)
+	var braises_row := HBoxContainer.new()
+	braises_row.add_theme_constant_override("separation", 10)
+	_mp_lobby_box.add_child(braises_row)
+	_mp_braises_label = _wrapped("", 13, UI.BONE_DIM)
+	_mp_braises_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	braises_row.add_child(_mp_braises_label)
+	_mp_braises_button = UI.button("Braises…", Vector2(0, 36))
+	_mp_braises_button.visible = false
+	_mp_braises_button.pressed.connect(func(): _show(_braises_view))
+	braises_row.add_child(_mp_braises_button)
 	_mp_info = _wrapped("", 13, UI.BONE_DIM)
 	_mp_lobby_box.add_child(_mp_info)
 	var copy := UI.button("Copier mon adresse", Vector2(0, 40))
@@ -1458,6 +1577,14 @@ func _refresh_mp() -> void:
 	# la maison) : le bouton attend l'adresse Internet.
 	copy.disabled = Net.upnp_pending
 	copy.text = "Recherche de ton adresse Internet…" if Net.upnp_pending else "Copier mon adresse"
+	if Net.is_host:
+		_mp_braises_button.visible = true
+		_mp_braises_label.text = "Braises : %s" % _braises_summary_short()
+	else:
+		_mp_braises_button.visible = false
+		_mp_braises_label.text = "L'hôte choisit les Braises"
+	if Net.group_corruption() > 0:
+		_mp_braises_label.text += " · Corruption %d" % Net.group_corruption()
 	if Net.is_host:
 		var lines := ["Joueurs : %d / %d" % [ids.size(), Net.MAX_PLAYERS], ""]
 		if Net.public_ip != "":

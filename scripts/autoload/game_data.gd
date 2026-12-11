@@ -20,6 +20,7 @@ const ASH_PER_MINUTE := 6          # Par minute entière survécue.
 const Equipment := preload("res://scripts/equipment.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const Contracts := preload("res://scripts/contracts.gd")
+const Braises := preload("res://scripts/braises.gd")
 
 ## Classes jouables. `challenge` : id du défi qui la débloque ("" = dès le départ).
 const CLASSES := [
@@ -152,8 +153,12 @@ const DIAMOND_NAMES := {
 var data := {"save_version": SAVE_VERSION, "completed": [], "total_kills": 0, "best_time": 0.0, "best_level": 1, "best_zone": 1,
 	"best_combo": 0, "total_bosses": 0, "runs": 0, "graphics": 3,
 	"equipment": "flask", "skill_choice": {}, "music_volume": 0.7, "sfx_volume": 0.8,
-	"ashes": 0, "ashes_total": 0, "bosses_seen": [], "contracts": [], "contract_reject_day": ""}
+	"ashes": 0, "ashes_total": 0, "bosses_seen": [], "contracts": [], "braises": [], "contract_reject_day": ""}
 var selected_class := "knight"
+## Braises actives pour la partie en cours (ids de Braises.LIST).
+var run_braises: Array = []
+## Niveau de corruption de la partie en cours (0 à 2, mythiques portés).
+var run_corruption := 0
 ## Gain de Cendres de la dernière partie terminée (lu par l'écran de mort).
 var last_ash_gain := {}
 ## Récompenses des contrats accomplis pendant la partie, pour l'écran de mort.
@@ -213,6 +218,35 @@ func reset_run_maps() -> void:
 	map_order = []
 
 
+## Nombre de mythiques portés, plafonné à 2. Les mythiques n'existent pas encore :
+## brancher ici le compte plus tard.
+func corruption_level() -> int:
+	# TODO mythiques : compter les objets mythiques équipés dans l'équipement.
+	return 0
+
+
+## Ajoute ou retire une Braise de la liste choisie pour la prochaine partie.
+func toggle_braise(id: String) -> void:
+	var list: Array = data.get("braises", [])
+	if not list is Array:
+		list = []
+	if id in list:
+		list.erase(id)
+	else:
+		list.append(id)
+	data["braises"] = list
+	save_data()
+
+
+## Prépare les Braises et la corruption pour une partie solo (appelée au lancement).
+func prepare_solo_run() -> void:
+	run_braises.clear()
+	for id in data.get("braises", []):
+		if not Braises.get_braise(id).is_empty():
+			run_braises.append(id)
+	run_corruption = corruption_level()
+
+
 ## Carte de la zone `zone` (1, 2, 3…) dans l'ordre de la partie.
 func run_map(zone: int) -> Dictionary:
 	if map_order.size() != Maps.MAPS.size():
@@ -230,6 +264,10 @@ func run_map(zone: int) -> Dictionary:
 
 func _ready() -> void:
 	load_data()
+	# Tests : --braises=tough,mist… impose des Braises aux parties lancées directement.
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--braises="):
+			run_braises = Array(arg.substr(10).split(","))
 
 
 ## Vrai si la sauvegarde vient d'une version plus récente du jeu : on la lit, mais on

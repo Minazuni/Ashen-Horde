@@ -14,6 +14,7 @@ const Bench := preload("res://scripts/bench.gd")
 const CreatureTest := preload("res://scripts/creature_test.gd")
 const ProjectileSystem := preload("res://scripts/projectile_system.gd")
 const EnemyRenderer := preload("res://scripts/enemy_renderer.gd")
+const Braises := preload("res://scripts/braises.gd")
 const BUFF_DURATION := 8.0
 const HEART_HEAL := 30.0
 const BOMB_RADIUS := 8.0
@@ -105,6 +106,10 @@ func _ready() -> void:
 	if not hints.is_empty() and OS.get_cmdline_user_args().is_empty():
 		get_tree().create_timer(1.2).timeout.connect(func() -> void:
 			_hud.show_toast("\n".join(hints)))
+	# Annonce des Braises et de la corruption, après les rappels de touches.
+	if (not GameData.run_braises.is_empty() or GameData.run_corruption > 0) and OS.get_cmdline_user_args().is_empty():
+		get_tree().create_timer(2.5).timeout.connect(func() -> void:
+			_hud.show_toast(Braises.summary(GameData.run_braises, GameData.run_corruption)))
 	_spawner.enemy_killed.connect(_on_enemy_killed)
 	_player.hurt.connect(_on_player_hurt)
 	_zones.boss_defeated.connect(func(_z: int) -> void: kills += 1)
@@ -220,7 +225,9 @@ func _run_stats() -> Dictionary:
 	return {"time": elapsed, "level": _player.level, "kills": kills, "zone": _zones.zone,
 		"combo": best_combo, "bosses": _zones.bosses_killed, "boss_names": _zones.boss_names,
 		"class": GameData.selected_class, "item_used": _item_used, "diamonds": _diamonds_taken,
-		"kills_by": _kills_by}
+		"kills_by": _kills_by,
+		"ash_mult": Braises.ash_mult(GameData.run_braises, GameData.run_corruption),
+		"braises": GameData.run_braises.size() + GameData.run_corruption}
 
 
 func _end_run() -> Array:
