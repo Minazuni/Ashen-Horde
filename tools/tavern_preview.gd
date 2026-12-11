@@ -72,7 +72,7 @@ func _run() -> void:
 	for id in Layouts.LAYOUTS:
 		if only != "" and only != id and only != "decor":
 			continue
-		if only == "decor":
+		if only == "decor" or only == "pnj":
 			break
 		var L: Dictionary = Layouts.LAYOUTS[id]
 		var c: Vector3 = L.center
@@ -137,7 +137,51 @@ func _run() -> void:
 			_clear()
 	if only == "" or only == "decor":
 		await _decor()
+	if only == "" or only == "pnj":
+		await _npcs()
 	quit()
+
+
+## Les PNJ de face et de profil, à côté d'un héros (échelle), puis à leur poste.
+func _npcs() -> void:
+	var scene := Node3D.new()
+	scene.name = "ShotPnj"
+	get_root().add_child(scene)
+	_env(scene, false)
+	scene.add_child(P.plank_floor(14, 8))
+	var back := P.wall(14, 4.0)
+	back.position = Vector3(0, 0, -3)
+	scene.add_child(back)
+	P.light(scene, Vector3(0, 3, 3), Color(1.0, 0.75, 0.5), 2.5, 12.0)
+	var ids := ["tavern_keeper", "blacksmith", "relic_keeper"]
+	var names := ["Le tavernier", "Le forgeron", "La gardienne du Reliquaire"]
+	var h := P.hero_stand("Knight")
+	h.get_child(0).visible = false
+	h.get_child(h.get_child_count() - 1).visible = false
+	h.position = Vector3(-5.2, -0.3, 0)
+	scene.add_child(h)
+	for i in ids.size():
+		for side in 2:
+			var n := P.npc(ids[i])
+			n.position = Vector3(-3.0 + i * 3.4 + side * 1.4, 0, 0)
+			n.rotation_degrees.y = 0.0 if side == 0 else 90.0
+			scene.add_child(n)
+		var lab := Label3D.new()
+		lab.text = names[i]
+		lab.font_size = 48
+		lab.pixel_size = 0.006
+		lab.outline_size = 12
+		lab.no_depth_test = true
+		lab.position = Vector3(-2.3 + i * 3.4, 0.1, 1.4)
+		lab.rotation_degrees = Vector3(-30, 0, 0)
+		scene.add_child(lab)
+	var cam := Camera3D.new()
+	cam.fov = 45
+	scene.add_child(cam)
+	cam.position = Vector3(0.3, 3.0, 9.0)
+	cam.look_at(Vector3(0.3, 1.0, 0))
+	await _shot("pnj.png")
+	_clear()
 
 
 func _title(scene: Node3D, text: String) -> void:

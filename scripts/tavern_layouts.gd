@@ -118,6 +118,8 @@ const LAYOUTS := {
 			["forge", -8.2, 5.5, 90], ["barrel", -10, 9.5, 0], ["crate", -9.8, 10.6, 15], ["barrel", -9.0, 10.3, 0],
 			["reliquary", 9.6, 6, -90], ["pillar", 7.4, 3.4, 0], ["pillar", 7.4, 8.6, 0],
 			["ash_portal", 0, 13.2, 180], ["braises_brazier", -2.8, 10.6, 0],
+			["npc", 1.6, -10.9, 0, "tavern_keeper"], ["npc", -6.2, 6.6, 90, "blacksmith"],
+			["npc", 8.0, 4.4, -90, "relic_keeper"],
 		],
 		"kit": [["post_lantern", -2.6, 1.6, 0, 1.0], ["post_lantern", 2.6, 1.6, 0, 1.0],
 				["tree_dead_medium", 5.5, 11, 40, 1.0], ["gravestone", 9.5, 11.5, -30, 1.0],

@@ -561,5 +561,62 @@ static func make(fn: String, arg: Variant = null) -> Node3D:
 		"chandelier": return chandelier()
 		"pillar": return pillar()
 		"central_hearth": return central_hearth()
+		"npc": return npc(arg)
 	push_error("TavernProps : élément inconnu " + fn)
 	return Node3D.new()
+
+
+# ---------- PNJ ----------
+
+const NPC_DIR := "res://assets/models/npcs/"
+## PNJ de la Taverne, modèles générés (Higgsfield, Rodin Gen-2.5 Fast) sans squelette :
+## file, height (taille en jeu, m), yaw (degrés, pour qu'il regarde vers +Z).
+const NPCS := {
+	"blacksmith": {"file": "blacksmith.glb", "height": 1.7, "yaw": 0.0},
+	"relic_keeper": {"file": "relic_keeper.glb", "height": 1.75, "yaw": 0.0},
+	"tavern_keeper": {"file": "tavern_keeper.glb", "height": 1.75, "yaw": 0.0},
+}
+
+
+## Un PNJ posé au sol, à sa taille, face à +Z, habillé comme les héros.
+static func npc(id: String) -> Node3D:
+	var n := _root("PNJ_" + id)
+	var d: Dictionary = NPCS.get(id, {})
+	var sc := load(NPC_DIR + d.get("file", "")) as PackedScene if not d.is_empty() else null
+	if sc == null:
+		push_error("TavernProps : PNJ introuvable " + id)
+		return n
+	var m: Node3D = sc.instantiate()
+	var pivot := Node3D.new()
+	pivot.rotation_degrees.y = d.get("yaw", 0.0)
+	n.add_child(pivot)
+	pivot.add_child(m)
+	var box := AABB()
+	var first := true
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		var b := _local_aabb(m, mi)
+		box = b if first else box.merge(b)
+		first = false
+	var s: float = d.height / maxf(box.size.y, 0.001)
+	m.scale = Vector3.ONE * s
+	m.position = -Vector3(box.get_center().x, box.position.y, box.get_center().z) * s
+	# Les modèles générés rangent leur couleur dans l'albédo ou dans l'émission.
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		for si in mi.mesh.get_surface_count():
+			var src := mi.mesh.surface_get_material(si) as BaseMaterial3D
+			var tex: Texture2D = null
+			if src:
+				tex = src.albedo_texture if src.albedo_texture else src.emission_texture
+			mi.set_surface_override_material(si, ModelStyle.material_for(tex, ModelStyle.STYLES.hero))
+	return n
+
+
+## AABB d'un maillage dans le repère de `root` (hors de l'arbre de scène).
+static func _local_aabb(root: Node3D, mi: MeshInstance3D) -> AABB:
+	var t := Transform3D.IDENTITY
+	var node: Node = mi
+	while node != null and node != root:
+		if node is Node3D:
+			t = (node as Node3D).transform * t
+		node = node.get_parent()
+	return t * mi.mesh.get_aabb()
