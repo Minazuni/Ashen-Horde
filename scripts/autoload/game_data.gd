@@ -3,6 +3,9 @@ extends Node
 ## Fichier : user://save.json (%APPDATA%\Godot\app_userdata\Ashen Horde\save.json).
 
 const SAVE_PATH := "user://save.json"
+
+## Le jeu est passé en plein écran ou en fenêtre (menu Paramètres, F11, Alt+Entrée).
+signal window_mode_changed
 ## Version du format de la sauvegarde. À incrémenter quand une clé est renommée ou
 ## change de sens, en ajoutant l'étape correspondante dans `_migrate`.
 const SAVE_VERSION := 2
@@ -156,7 +159,7 @@ var data := {"save_version": SAVE_VERSION, "completed": [], "total_kills": 0, "b
 	"best_combo": 0, "total_bosses": 0, "runs": 0, "graphics": 3,
 	"equipment": "flask", "skill_choice": {}, "music_volume": 0.7, "sfx_volume": 0.8,
 	"ashes": 0, "ashes_total": 0, "bosses_seen": [], "contracts": [], "braises": [], "contract_reject_day": "",
-	"gear": [], "gear_equipped": {}, "gear_next_uid": 1, "resources": {}}
+	"gear": [], "gear_equipped": {}, "gear_next_uid": 1, "resources": {}, "fullscreen": false}
 var selected_class := "knight"
 ## Braises actives pour la partie en cours (ids de Braises.LIST).
 var run_braises: Array = []
@@ -278,6 +281,9 @@ func run_map(zone: int) -> Dictionary:
 
 func _ready() -> void:
 	load_data()
+	# Pas pendant les tests : le multijoueur y ouvre deux fenêtres côte à côte.
+	if not is_test_run():
+		apply_window_mode()
 	# Tests : --braises=tough,mist… impose des Braises aux parties lancées directement.
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--braises="):
@@ -368,6 +374,29 @@ func graphics_quality() -> int:
 func set_graphics_quality(level: int) -> void:
 	data.graphics = clampi(level, 0, 3)
 	save_data()
+
+
+func is_fullscreen() -> bool:
+	return bool(data.get("fullscreen", false))
+
+
+## Plein écran (sans bordure, à la taille de l'écran) ou fenêtre, gardé dans la sauvegarde.
+func set_fullscreen(on: bool) -> void:
+	data["fullscreen"] = on
+	save_data()
+	apply_window_mode()
+	window_mode_changed.emit()
+
+
+func toggle_fullscreen() -> void:
+	set_fullscreen(not is_fullscreen())
+
+
+func apply_window_mode() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if is_fullscreen()
+		else DisplayServer.WINDOW_MODE_WINDOWED)
 
 
 func get_class_data(id: String) -> Dictionary:

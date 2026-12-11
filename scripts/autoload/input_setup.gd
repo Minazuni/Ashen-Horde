@@ -53,6 +53,17 @@ func _ready() -> void:
 	apply_saved.call_deferred()
 
 
+## Raccourcis fixes, partout dans le jeu : F11 ou Alt+Entrée passent en plein écran
+## ou en fenêtre. Traités ici pour qu'Alt+Entrée ne valide pas aussi un bouton.
+func _input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return
+	if key.keycode == KEY_F11 or (key.alt_pressed and key.keycode in [KEY_ENTER, KEY_KP_ENTER]):
+		GameData.toggle_fullscreen()
+		get_viewport().set_input_as_handled()
+
+
 ## Applique les touches gardées dans la sauvegarde (par-dessus celles par défaut).
 func apply_saved() -> void:
 	var saved = GameData.data.get("bindings", {})

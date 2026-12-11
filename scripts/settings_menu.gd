@@ -1,6 +1,6 @@
 extends Control
-## Menu Paramètres, partagé par l'écran titre et le menu pause : graphismes, mode
-## d'attaque, volumes, sensibilité de la souris, et page des touches.
+## Menu Paramètres, partagé par l'écran titre et le menu pause : graphismes, plein
+## écran (aussi F11 / Alt+Entrée), mode d'attaque, volumes, sensibilité de la souris, et page des touches.
 ## Tout s'applique tout de suite (y compris en pleine partie) et est sauvegardé.
 
 const UI := preload("res://scripts/ui_style.gd")
@@ -10,6 +10,7 @@ signal closed
 var _general: VBoxContainer
 var _keys: VBoxContainer
 var _graphics_btn: Button
+var _fullscreen_btn: Button
 var _attack_btn: Button
 var _grid: GridContainer
 var _keys_hint: Label
@@ -38,6 +39,7 @@ func _ready() -> void:
 	_keys = _build_keys()
 	pages.add_child(_keys)
 	InputSetup.bindings_changed.connect(_refresh_keys)
+	GameData.window_mode_changed.connect(_refresh_general)
 	visible = false
 
 
@@ -77,6 +79,9 @@ func _build_general() -> VBoxContainer:
 	_graphics_btn = UI.button("", Vector2(0, 46))
 	_graphics_btn.pressed.connect(_cycle_graphics)
 	box.add_child(_graphics_btn)
+	_fullscreen_btn = UI.button("", Vector2(0, 46))
+	_fullscreen_btn.pressed.connect(GameData.toggle_fullscreen)
+	box.add_child(_fullscreen_btn)
 	_attack_btn = UI.button("", Vector2(0, 46))
 	_attack_btn.pressed.connect(_toggle_attack)
 	box.add_child(_attack_btn)
@@ -97,6 +102,7 @@ func _build_general() -> VBoxContainer:
 
 func _refresh_general() -> void:
 	_graphics_btn.text = "Graphismes : %s" % GameData.GRAPHICS_LEVELS[GameData.graphics_quality()]
+	_fullscreen_btn.text = "Plein écran : %s  (F11)" % ("oui" if GameData.is_fullscreen() else "non")
 	_attack_btn.text = "Attaque : %s" % ("automatique" if GameData.data.get("auto_attack", false) else "manuelle (clic)")
 
 
