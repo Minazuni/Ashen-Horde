@@ -20,6 +20,7 @@ const REBINDABLE := [
 	["skill_2", "Compétence 2"],
 	["aim_cancel", "Annuler la visée"],
 	["equipment", "Équipement"],
+	["party_toggle", "Replier le groupe"],
 ]
 ## Deux emplacements par action. Touche : {"k": code physique} ; souris : {"m": bouton}.
 const DEFAULTS := {
@@ -37,6 +38,8 @@ const DEFAULTS := {
 	# Clic droit : annule la visée d'une compétence (touche maintenue).
 	"aim_cancel": [{"m": MOUSE_BUTTON_RIGHT}],
 	"equipment": [{"k": KEY_F}],
+	# Multijoueur : replier / déplier les fiches des alliés.
+	"party_toggle": [{"k": KEY_TAB}],
 }
 const SLOTS := 2
 

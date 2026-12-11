@@ -130,6 +130,8 @@ class Slot extends Control:
 	var color := GOLD
 	var key_text := ""
 	var title := ""
+	## Icône du sort (null : deux lettres du nom à la place).
+	var icon: Texture2D
 	var _short_title := ""
 	var glyph := ""
 	var _frac := 0.0  # part de recharge restante (0 = prête)
@@ -145,7 +147,8 @@ class Slot extends Control:
 		_side = side
 		set_process(false)
 
-	func setup(name_text: String, key: String, col: Color) -> void:
+	func setup(name_text: String, key: String, col: Color, icon_tex: Texture2D = null) -> void:
+		icon = icon_tex
 		title = name_text
 		# Sous la case, le nom tient dans la largeur de la case (+ marge).
 		_short_title = name_text
@@ -198,9 +201,13 @@ class Slot extends Control:
 		var c := inner.get_center()
 		# Fond teinté de la couleur du sort, plus vif quand il est prêt.
 		var base := color.darkened(0.55) if _ready else color.darkened(0.82)
-		draw_rect(inner, base)
-		draw_rect(Rect2(inner.position, Vector2(inner.size.x, inner.size.y * 0.45)), Color(1, 1, 1, 0.06))
-		Draw.text(self, glyph, c, int(side * 0.36), color.lightened(0.35) if _ready else color.darkened(0.3), 4)
+		if icon:
+			# En recharge, l'icône est ternie ; le balayage assombrit la part restante.
+			draw_texture_rect(icon, inner, false, Color.WHITE if _ready else Color(0.55, 0.55, 0.6))
+		else:
+			draw_rect(inner, base)
+			draw_rect(Rect2(inner.position, Vector2(inner.size.x, inner.size.y * 0.45)), Color(1, 1, 1, 0.06))
+			Draw.text(self, glyph, c, int(side * 0.36), color.lightened(0.35) if _ready else color.darkened(0.3), 4)
 		if _frac > 0.0:
 			# Voile sombre sur la part qui reste à recharger (horaire depuis midi).
 			var pts := Draw.pie(c, side * 0.75, 1.0 - _frac, _frac)
@@ -362,3 +369,48 @@ class BuffChip extends Control:
 		Draw.arc(self, c, 19, _frac, color, 3.0)
 		Draw.text(self, _secs, c, 16, color.lightened(0.3), 4)
 		Draw.text(self, label, Vector2(22, 50), 11, color, 3)
+
+
+# ---------------------------------------------------------------- allié replié
+
+class MiniCard extends Control:
+	## Version repliée d'une fiche d'allié : portrait rond entouré de sa vie
+	## (anneau rouge), ou de la relève (anneau vert) quand il est à terre.
+	const R := 17.0
+	var _data := {}
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(R * 2 + 8, R * 2 + 8)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func set_data(d: Dictionary) -> void:
+		var snapped := d.duplicate()
+		snapped.hp = snappedf(d.get("hp", 1.0), 0.02)
+		snapped.revive = snappedf(d.get("revive", 0.0), 0.04)
+		if snapped != _data:
+			_data = snapped
+			queue_redraw()
+
+	func _draw() -> void:
+		if _data.is_empty():
+			return
+		var c := custom_minimum_size * 0.5
+		var col: Color = _data.get("color", GOLD)
+		var down: bool = _data.get("down", false)
+		draw_circle(c, R + 3, Color(0.03, 0.025, 0.02, 0.9))
+		draw_circle(c, R, col.darkened(0.75))
+		var tex: Texture2D = _data.get("portrait", null)
+		if tex:
+			var pts := PackedVector2Array()
+			var uvs := PackedVector2Array()
+			for i in 24:
+				var v := Vector2(cos(TAU * i / 24.0), sin(TAU * i / 24.0))
+				pts.append(c + v * R)
+				uvs.append(Vector2(0.5, 0.5) + v * 0.5)
+			draw_polygon(pts, PackedColorArray([Color(0.45, 0.25, 0.22) if down else Color.WHITE]), uvs, tex)
+		draw_arc(c, R + 2, 0, TAU, 32, Color(0.25, 0.2, 0.15), 3.0, true)
+		if down:
+			Draw.arc(self, c, R + 2, _data.get("revive", 0.0), Color(0.45, 0.95, 0.45), 3.0)
+		else:
+			var hp: float = _data.get("hp", 1.0)
+			Draw.arc(self, c, R + 2, hp, Color(0.85, 0.12, 0.08) if hp >= 0.3 else Color(1.0, 0.35, 0.1), 3.0)

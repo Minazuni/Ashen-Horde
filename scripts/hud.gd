@@ -37,6 +37,7 @@ var in_settings: bool:
 const W := preload("res://scripts/hud_widgets.gd")
 const Braises := preload("res://scripts/braises.gd")
 const ICONS := "res://assets/textures/ui/icon_%s.png"
+const SKILL_ICONS := "res://assets/textures/ui/skills/%s.png"
 const ACTION_BAR := preload("res://assets/textures/ui/action_bar.png")
 const SLOT_SIDE := 70.0
 const ORB_SIZE := 168.0
@@ -46,6 +47,7 @@ var _soul_orb: W.Orb
 var _last_health := Vector2(-1, -1)
 var _time_label: Label
 var _kills_label: Label
+var _stats_box: VBoxContainer
 var _bottom: Control
 var _slot_row: HBoxContainer
 var _dash_slot: W.Slot
@@ -65,6 +67,12 @@ var _buff_chips := {}
 var _buff_max := {}
 var _party_box: VBoxContainer
 var _party_cards: Array = []
+var _party_minis: Array = []
+var _party_header: Label
+var _party_mini_box: HBoxContainer
+var _last_allies: Array = []
+## Fiches des alliés repliées (Tab) : gardé pour toute la session.
+static var party_collapsed := false
 var _portraits: Node
 var _event_root: Control
 var _event_title: Label
@@ -95,7 +103,7 @@ func _ready() -> void:
 	_build_toast()
 	# Touches changées dans les Paramètres : les touches des cases suivent.
 	InputSetup.bindings_changed.connect(func() -> void:
-		_dash_slot.setup("Dash", InputSetup.action_labels("dash"), GOLD)
+		_dash_slot.setup("Dash", InputSetup.action_labels("dash"), GOLD, _skill_icon("dash"))
 		if not _skills_shown.is_empty():
 			setup_skills(_skills_shown))
 	_build_feel_ui()
@@ -262,6 +270,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") and not is_choosing:
 		toggle_pause()
 		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("party_toggle") and not is_paused and not is_choosing:
+		toggle_party()
+		get_viewport().set_input_as_handled()
 	elif is_choosing and event is InputEventKey and event.pressed and not event.echo:
 		# Une bénédiction se prend uniquement au clic (pas de touche : on ne la prend
 		# pas par erreur en jouant). T relance les propositions, B active Bannir.
@@ -329,20 +340,34 @@ func _build_top_bar() -> void:
 	_time_label = _label("00:00", 28, BONE)
 	time_row.add_child(_time_label)
 
-	# Abattus à droite, avec le crâne.
-	var kills_row := HBoxContainer.new()
-	kills_row.alignment = BoxContainer.ALIGNMENT_END
-	kills_row.add_theme_constant_override("separation", 6)
-	kills_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(kills_row)
-	kills_row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	kills_row.offset_left = -260
-	kills_row.offset_right = -20
-	kills_row.offset_top = 12
-	kills_row.offset_bottom = 44
-	_kills_label = _label("0", 24, BONE)
-	kills_row.add_child(_kills_label)
-	kills_row.add_child(_icon("skull", 30))
+	# Colonne de droite : chaque ligne est « valeur + icône », icônes alignées
+	# sur la même verticale et valeurs calées à droite contre elles.
+	_stats_box = VBoxContainer.new()
+	_stats_box.add_theme_constant_override("separation", 4)
+	_stats_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_stats_box)
+	_stats_box.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_stats_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_stats_box.offset_left = -300
+	_stats_box.offset_right = -18
+	_stats_box.offset_top = 10
+	_kills_label = _stat_row("skull", BONE)
+
+
+## Ligne de la colonne de droite : valeur calée à droite, puis l'icône.
+func _stat_row(icon_id: String, color: Color) -> Label:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_END
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stats_box.add_child(row)
+	var l := _label("0", 22, color)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.custom_minimum_size = Vector2(0, 30)
+	row.add_child(l)
+	row.add_child(_icon(icon_id, 30))
+	return l
 
 
 ## Bas de l'écran : socle, orbe de vie, cases (compétences, objet, dash), orbe d'âmes.
@@ -390,7 +415,7 @@ func _build_bottom() -> void:
 	_slot_row.size = Vector2(width - ORB_SIZE * 1.2, SLOT_SIDE + 18)
 
 	_dash_slot = W.Slot.new(SLOT_SIDE)
-	_dash_slot.setup("Dash", InputSetup.action_labels("dash"), GOLD)
+	_dash_slot.setup("Dash", InputSetup.action_labels("dash"), GOLD, _skill_icon("dash"))
 	_slot_row.add_child(_dash_slot)
 
 
@@ -611,23 +636,53 @@ func update_party(allies: Array) -> void:
 	for a in allies:
 		if a.has("class_id"):
 			a["portrait"] = _portraits.get_portrait(a.class_id)
-	while _party_cards.size() < allies.size():
-		var card := W.PartyCard.new()
-		_party_box.add_child(card)
-		_party_cards.append(card)
-	for i in _party_cards.size():
-		var card: Control = _party_cards[i]
+	_party_header.visible = not allies.is_empty()
+	var cards: Array = _party_minis if party_collapsed else _party_cards
+	var box: Container = _party_mini_box if party_collapsed else _party_box
+	while cards.size() < allies.size():
+		var card: Control = W.MiniCard.new() if party_collapsed else W.PartyCard.new()
+		box.add_child(card)
+		cards.append(card)
+	for i in cards.size():
+		var card: Control = cards[i]
 		card.visible = i < allies.size()
 		if card.visible:
 			card.set_data(allies[i])
+	_last_allies = allies
+
+
+## Replie (portraits seuls, entourés de leur vie) ou déplie les fiches des alliés.
+func toggle_party() -> void:
+	party_collapsed = not party_collapsed
+	_party_box.visible = not party_collapsed
+	_party_mini_box.visible = party_collapsed
+	_refresh_party_header()
+	update_party(_last_allies)
+
+
+func _refresh_party_header() -> void:
+	_party_header.text = "%s Groupe  [%s]" % ["▸" if party_collapsed else "▾", InputSetup.action_label("party_toggle")]
 
 
 func _build_party_ui() -> void:
+	_party_header = _label("", 13, BONE_DIM)
+	add_child(_party_header)
+	_party_header.position = Vector2(20, 36)
+	_party_header.visible = false
 	_party_box = VBoxContainer.new()
 	_party_box.add_theme_constant_override("separation", -18)
 	_party_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_party_box)
-	_party_box.position = Vector2(8, 30)
+	_party_box.position = Vector2(8, 52)
+	_party_mini_box = HBoxContainer.new()
+	_party_mini_box.add_theme_constant_override("separation", 2)
+	_party_mini_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_party_mini_box)
+	_party_mini_box.position = Vector2(14, 56)
+	_party_mini_box.visible = party_collapsed
+	_party_box.visible = not party_collapsed
+	_refresh_party_header()
+	InputSetup.bindings_changed.connect(_refresh_party_header)
 	_portraits = preload("res://scripts/hud_portraits.gd").new()
 	add_child(_portraits)
 
@@ -639,7 +694,7 @@ func update_ashes(total: int) -> void:
 	if total == _last_ashes:
 		return
 	_last_ashes = total
-	_ash_label.text = "%d Cendres" % total
+	_ash_label.text = str(total)
 	_ash_label.pivot_offset = _ash_label.size * Vector2(1.0, 0.5)
 	var tw := create_tween()
 	tw.tween_property(_ash_label, "scale", Vector2.ONE * 1.15, 0.08)
@@ -657,10 +712,10 @@ func set_braises(active: Array, corruption: int) -> void:
 		var b := Braises.get_braise(id)
 		if b.is_empty():
 			continue
-		var ic := _icon("braise", 26)
+		var ic := _icon("braise", 24)
 		_braise_box.add_child(ic)
 	if corruption > 0:
-		var eye := _icon("corruption", 26)
+		var eye := _icon("corruption", 24)
 		_braise_box.add_child(eye)
 		var lvl := _label(str(corruption), 15, Color(0.8, 0.5, 1.0))
 		_braise_box.add_child(lvl)
@@ -676,24 +731,8 @@ func set_braises(active: Array, corruption: int) -> void:
 
 
 func _build_run_panel() -> void:
-	var box := VBoxContainer.new()
-	box.alignment = BoxContainer.ALIGNMENT_BEGIN
-	box.add_theme_constant_override("separation", 2)
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(box)
-	box.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	box.offset_left = -300
-	box.offset_right = -20
-	box.offset_top = 84
-	box.offset_bottom = 200
-	var ash_row := HBoxContainer.new()
-	ash_row.alignment = BoxContainer.ALIGNMENT_END
-	ash_row.add_theme_constant_override("separation", 6)
-	ash_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(ash_row)
-	_ash_label = _label("0 Cendres", 18, GOLD)
-	ash_row.add_child(_ash_label)
-	ash_row.add_child(_icon("ashes", 28))
+	var box := _stats_box
+	_ash_label = _stat_row("ashes", GOLD)
 	_braise_box = HBoxContainer.new()
 	_braise_box.alignment = BoxContainer.ALIGNMENT_END
 	_braise_box.add_theme_constant_override("separation", 2)
@@ -705,6 +744,7 @@ func _build_run_panel() -> void:
 	_braise_label.custom_minimum_size = Vector2(280, 0)
 	_braise_label.visible = false
 	box.add_child(_braise_label)
+	box.move_child(_combo_label, -1)
 
 
 # ---------- zones, gardiens, objets ----------
@@ -897,13 +937,8 @@ func update_combo(count: int) -> void:
 
 func _build_feel_ui() -> void:
 	_combo_label = _label("", 22, GOLD)
-	add_child(_combo_label)
-	_combo_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_stats_box.add_child(_combo_label)
 	_combo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_combo_label.offset_left = -300
-	_combo_label.offset_right = -24
-	_combo_label.offset_top = 44
-	_combo_label.offset_bottom = 80
 	_combo_label.visible = false
 
 	_hurt_flash = ColorRect.new()
@@ -934,11 +969,18 @@ func setup_skills(skills: Array) -> void:
 		var col: Color = skills[i].get("color", GOLD)
 		if action == "equipment":
 			col = Color(0.75, 0.85, 0.55)
-		slot.setup(skills[i].name, InputSetup.action_label(action), col)
+		var icon_id: String = ("eq_" if action == "equipment" else "") + str(skills[i].get("id", ""))
+		slot.setup(skills[i].name, InputSetup.action_label(action), col, _skill_icon(icon_id))
 		_slot_row.add_child(slot)
 		_skill_slots.append(slot)
 	# Le dash reste la dernière case.
 	_slot_row.move_child(_dash_slot, -1)
+
+
+## Icône d'un sort ou d'un objet (assets/textures/ui/skills/<id>.png), null si absente.
+func _skill_icon(id: String) -> Texture2D:
+	var path := SKILL_ICONS % id
+	return load(path) if ResourceLoader.exists(path) else null
 
 
 ## `cooldowns` : secondes restantes ; `maxes` : recharge complète.

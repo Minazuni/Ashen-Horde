@@ -562,6 +562,10 @@ func _run_hud_test() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_save_screenshot("hud_full.png")
+	_hud.toggle_party()
+	await get_tree().process_frame
+	_save_screenshot("hud_party_folded.png")
+	_hud.toggle_party()
 	_player.health = _player.max_health * 0.2
 	_hud.update_combo(42)
 	await get_tree().create_timer(1.5).timeout
