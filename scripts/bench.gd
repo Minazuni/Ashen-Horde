@@ -36,6 +36,7 @@ func _run() -> void:
 	player.level = 75
 	_late_build()
 	spawner.elapsed = 1200.0
+	main.elapsed = float(arg_value("run-time", "1800"))
 	var duration := float(arg_value("bench-time", "20"))
 	var headless := DisplayServer.get_name() == "headless"
 	var role := "solo"
@@ -72,6 +73,8 @@ func _run() -> void:
 		}
 		print("BENCH %s t=%ds fps=%d proc_ms=%.1f phys_ms=%.1f enemies=%d proj=%d draws=%d nodes=%d net_out=%.0fKo/s net_in=%.0fKo/s" % [
 			role, t, s.fps, s.proc, s.phys, s.enemies, s.proj, s.draws, s.nodes, s.sent, s.recv])
+		if spawner.get("pressure") != null:
+			print(spawner.pressure.debug_line())
 		if t > 4.0:
 			samples.append(s)
 	var avg := {}
@@ -84,6 +87,8 @@ func _run() -> void:
 		role, GameData.selected_class, GameData.GRAPHICS_LEVELS[GameData.graphics_quality()], Net.player_count(),
 		avg.fps, avg.proc, avg.phys, avg.enemies, avg.proj, avg.draws, avg.sent, avg.recv,
 		" (headless)" if headless else ""])
+	if spawner.get("pressure") != null:
+		print(spawner.pressure.debug_line())
 	if Net.active:
 		# Laisse aux autres le temps de finir leur mesure.
 		await get_tree().create_timer(3.0, true).timeout
