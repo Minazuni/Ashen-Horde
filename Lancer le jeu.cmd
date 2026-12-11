@@ -12,4 +12,8 @@ if not defined GODOT (
   pause
   exit /b 1
 )
+rem Importe les ressources ajoutees depuis le dernier lancement (textures du HUD...).
+rem Sans cet import, une image neuve manque et le script qui la charge ne demarre pas.
+set "GODOT_CONSOLE=%GODOT:_win64.exe=_win64_console.exe%"
+if exist "%GODOT_CONSOLE%" "%GODOT_CONSOLE%" --headless --path "%~dp0." --import >NUL 2>&1
 start "" "%GODOT%" --path "%~dp0."
