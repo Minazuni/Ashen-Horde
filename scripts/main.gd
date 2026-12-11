@@ -896,10 +896,15 @@ func _smoke_test_zones() -> void:
 		var rarity := "rare" if i % 2 == 1 else "common"
 		var piece: Dictionary = Gear.generate_piece(rarity, slot, 1, "", GameData.run_braises.size())
 		GameData.add_gear(piece)
+		# Rare avec un coût (affixe négatif) : le premier affixe vaut jusqu'à 1,5 × le max.
+		var piece_cost := false
+		for affix in piece.get("affixes", []):
+			if float(affix.get("value", 0.0)) < 0.0:
+				piece_cost = true
 		for affix in piece.get("affixes", []):
 			var def: Dictionary = Gear.affix_by_id(affix.get("id", ""))
 			var max_allowed: float = def.max
-			if affix.get("greater", false):
+			if affix.get("greater", false) or piece_cost:
 				max_allowed *= 1.5
 			if float(affix.get("value", 0.0)) > max_allowed + 0.001:
 				gear_ok = false
