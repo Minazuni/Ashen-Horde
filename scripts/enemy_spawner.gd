@@ -4,7 +4,7 @@ const Terrain := preload("res://scripts/terrain.gd")
 ## Le rythme et la taille des vagues augmentent avec le temps ; la zone en cours
 ## multiplie la vie, la vitesse, les dégâts, le rythme et l'XP des ennemis.
 
-signal enemy_killed
+signal enemy_killed(kind: String)
 ## Hôte en multijoueur : chaque ennemi créé est annoncé aux invités.
 signal enemy_spawned(enemy: Node3D)
 
@@ -198,7 +198,7 @@ func spawn_at(pos: Vector3, kind := "") -> Node3D:
 	pos.y = Terrain.height(pos.x, pos.z) + 1.0
 	add_child(enemy)
 	enemy.global_position = pos
-	enemy.died.connect(func(_e: Node3D) -> void: enemy_killed.emit())
+	enemy.died.connect(func(_e: Node3D) -> void: enemy_killed.emit(enemy.kind))
 	enemy_spawned.emit(enemy)
 	return enemy
 
@@ -329,5 +329,5 @@ func spawn_puppet(info: Dictionary) -> Node3D:
 		enemy.spawn_time = 0.0
 	add_child(enemy)
 	enemy.global_position = info.p
-	enemy.died.connect(func(_e: Node3D) -> void: enemy_killed.emit())
+	enemy.died.connect(func(_e: Node3D) -> void: enemy_killed.emit(enemy.kind))
 	return enemy
