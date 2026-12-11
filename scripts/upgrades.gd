@@ -107,7 +107,7 @@ static func max_rank(id: String) -> int:
 
 ## Propose `count` améliorations différentes, chacune avec sa rareté.
 ## `banished` : ids exclus pour la partie (Bannir).
-static func pick(count: int, levels: Dictionary, level := 1, banished: Array = []) -> Array:
+static func pick(count: int, levels: Dictionary, level := 1, banished: Array = [], forced_rarity: String = "", force_diamond: bool = false) -> Array:
 	var available := LIST.filter(func(u):
 		return levels.get(u.id, 0) < max_rank(u.id) and not (u.id in banished))
 	available.shuffle()
@@ -116,15 +116,21 @@ static func pick(count: int, levels: Dictionary, level := 1, banished: Array = [
 	diamonds.shuffle()
 	var result := []
 	for i in count:
-		if not diamonds.is_empty() and (randf() < diamond_chance(level) or available.is_empty()):
+		if force_diamond and i == 0 and not diamonds.is_empty():
+			result.append(make_diamond(diamonds.pop_back()))
+		elif not diamonds.is_empty() and (randf() < diamond_chance(level) or available.is_empty()):
 			result.append(make_diamond(diamonds.pop_back()))
 		elif not available.is_empty():
-			result.append(make(available.pop_back(), roll_rarity(level)))
+			result.append(make(available.pop_back(), roll_rarity(level, forced_rarity)))
 	return result
 
 
 ## Rareté tirée au hasard, avec le penchant de rareté du Reliquaire.
-static func roll_rarity(_level := 1) -> Dictionary:
+static func roll_rarity(_level := 1, forced_rarity := "") -> Dictionary:
+	if forced_rarity != "":
+		for r in RARITIES:
+			if r.id == forced_rarity:
+				return r
 	var bias_rank := mini(GameData.relic()["rarity"], RARITY_BIAS.size() - 1)
 	var weights: Array = RARITY_BIAS[bias_rank]
 	var total := 0.0

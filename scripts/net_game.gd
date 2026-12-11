@@ -311,6 +311,19 @@ func on_event(kind: String, args: Array) -> void:
 			var b = enemies.get(args[0])
 			if is_instance_valid(b) and b.has_method("net_boss_anim"):
 				b.net_boss_anim(args[1])
+		"evt":
+			# args: [id, pos, seed, elite_net_id]
+			var events_node = main.get_node_or_null("Events")
+			if events_node:
+				var elite_net_id: int = 0
+				if args.size() > 3:
+					elite_net_id = int(args[3])
+				events_node.start_event(str(args[0]), args[1] as Vector3, int(args[2]), elite_net_id)
+		"evt_end":
+			# args: [id, success, death_pos]
+			var events_node = main.get_node_or_null("Events")
+			if events_node:
+				events_node.end_event_remote(str(args[0]), bool(args[1]), args[2] as Vector3)
 		"portal":
 			enemies.clear()
 			zones._enter_portal(true)

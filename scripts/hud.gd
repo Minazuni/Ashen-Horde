@@ -38,6 +38,7 @@ var _kills_label: Label
 var _xp_bar: ProgressBar
 var _level_label: Label
 var _levelup: Control
+var _levelup_bonus := false
 var _on_choose: Callable
 var _pause_root: Control
 var _toast: Label
@@ -197,8 +198,9 @@ func _build_death_menu(elapsed: float, kills: int, level: int, unlocked: Array, 
 ## Affiche le choix d'améliorations (cartes animées, voir levelup_menu.gd).
 ## `options` : propositions de Upgrades.pick, `levels` : rang actuel de chacune,
 ## `on_choose(option)` appelé une fois la carte choisie partie.
-func show_level_up(level: int, options: Array, levels: Dictionary, on_choose: Callable, rerolls := 0, banishes := 0) -> void:
+func show_level_up(level: int, options: Array, levels: Dictionary, on_choose: Callable, rerolls := 0, banishes := 0, bonus := false) -> void:
 	_on_choose = on_choose
+	_levelup_bonus = bonus
 	move_child(_levelup, get_child_count() - 1)
 	_levelup.open(level, options, levels, rerolls, banishes)
 

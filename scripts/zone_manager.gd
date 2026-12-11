@@ -41,6 +41,8 @@ var boss_names: Array = []
 @onready var _hud: CanvasLayer = $"../HUD"
 
 var _portal: Node3D
+## Événements : quand true, ne met pas à jour l'indication du compte à rebours.
+var event_hint_override := false
 
 
 func _ready() -> void:
@@ -73,7 +75,8 @@ func _process(delta: float) -> void:
 				_hud.update_zone_timer(time_left)  # compte à rebours tenu par l'hôte
 				return
 			time_left -= delta
-			_hud.update_zone_timer(time_left)
+			if not event_hint_override:
+				_hud.update_zone_timer(time_left)
 			if time_left <= 0.0:
 				spawn_boss()
 		BOSS:

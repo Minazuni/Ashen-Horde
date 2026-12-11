@@ -61,6 +61,8 @@ var _smoke_test := false
 var _levelup_captured := false
 var _reroll_captured := false
 var _choose_captured := false
+var _next_diamond := false
+var event_successes := 0
 
 @onready var _player: CharacterBody3D = $Player
 @onready var _weapon: Node3D = $Player/AutoWeapon
@@ -78,6 +80,9 @@ func _ready() -> void:
 	var projectiles := ProjectileSystem.new()
 	projectiles.name = "Projectiles"
 	add_child(projectiles)
+	var events := preload("res://scripts/events.gd").new()
+	events.name = "Events"
+	add_child(events)
 	_skills = Skills.new()
 	_skills.name = "Skills"
 	_player.add_child(_skills)
@@ -156,6 +161,12 @@ func _ready() -> void:
 		add_child(ct)
 	if "--aim" in OS.get_cmdline_user_args():
 		_run_aim_test()
+	var event_arg := Bench.arg_value("event", "")
+	if event_arg != "":
+		get_tree().create_timer(3.0).timeout.connect(func() -> void:
+			var events_node := get_node_or_null("Events")
+			if events_node:
+				events_node.start_event(event_arg, _player.global_position + Vector3(5,0,5), randi()))
 	if "--smoke-test" in OS.get_cmdline_user_args():
 		_smoke_test = true
 		_run_smoke_test()
@@ -225,7 +236,7 @@ func _run_stats() -> Dictionary:
 	return {"time": elapsed, "level": _player.level, "kills": kills, "zone": _zones.zone,
 		"combo": best_combo, "bosses": _zones.bosses_killed, "boss_names": _zones.boss_names,
 		"class": GameData.selected_class, "item_used": _item_used, "diamonds": _diamonds_taken,
-		"kills_by": _kills_by,
+		"kills_by": _kills_by, "events": event_successes,
 		"ash_mult": Braises.ash_mult(GameData.run_braises, GameData.run_corruption),
 		"braises": GameData.run_braises.size() + GameData.run_corruption}
 
@@ -294,8 +305,14 @@ func _on_player_leveled_up(_level: int) -> void:
 		_offer_upgrades()
 
 
-func _offer_upgrades(with_sound := true) -> void:
-	var options := Upgrades.pick(3, upgrade_levels, _player.level, _banished)
+func _offer_upgrades(with_sound := true, forced_rarity := "", force_diamond := false) -> void:
+	var bonus_title := false
+	if forced_rarity != "" or force_diamond:
+		bonus_title = true
+	if _next_diamond:
+		force_diamond = true
+		_next_diamond = false
+	var options := Upgrades.pick(3, upgrade_levels, _player.level, _banished, forced_rarity, force_diamond)
 	options = options.map(func(o): return Upgrades.for_weapon(o, _weapon.style))
 	for o in options:
 		o.preview = Upgrades.preview(o, _player, _weapon, self)
@@ -310,9 +327,18 @@ func _offer_upgrades(with_sound := true) -> void:
 	if not Net.active:
 		get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_hud.show_level_up(_player.level - _pending_levels + 1, options, upgrade_levels, _on_upgrade_chosen, rerolls, banishes)
+	var display_level: int = _player.level - _pending_levels + 1
+	_hud.show_level_up(display_level, options, upgrade_levels, _on_upgrade_chosen, rerolls, banishes, bonus_title)
 	if _smoke_test:
 		_smoke_pick_first()
+
+
+## Propose une bénédiction gratuite de rareté forcée (sanctuaire). Si un choix est
+## déjà ouvert, elle s'ajoute simplement aux montées de niveau en attente.
+func offer_bonus_upgrade(rarity_id := "gold") -> void:
+	_pending_levels += 1
+	if not _hud.is_choosing:
+		_offer_upgrades(false, rarity_id, false)
 
 
 ## Relance : trois nouvelles propositions pour le même niveau.
@@ -628,6 +654,27 @@ func _smoke_test_zones() -> void:
 		_zones.zone, _zones.current().name,
 		get_tree().get_node_count_in_group("enemies"), _player.level])
 	_save_screenshot("smoke_zone2.png")
+	# Événements : sanctuaire, éclipse et âmes dorées.
+	var events_node := get_node_or_null("Events")
+	var events_ok := true
+	if events_node:
+		events_node.start_event("sanctuary", _player.global_position + Vector3(5,0,5), 12345)
+		await get_tree().create_timer(3.0).timeout
+		_save_screenshot("smoke_event.png")
+		events_node.force_end()
+		await get_tree().create_timer(0.5).timeout
+		events_node.start_event("eclipse", _player.global_position, 54321)
+		await get_tree().create_timer(2.0).timeout
+		events_node.force_end()
+		await get_tree().create_timer(0.5).timeout
+		events_node.start_event("golden_souls", _player.global_position, 99999)
+		await get_tree().create_timer(2.0).timeout
+		events_node.force_end()
+		events_ok = events_node.current_event_id == "" and not events_node.event_active
+		print("SMOKE events ok=%s" % events_ok)
+	else:
+		print("SMOKE events ok=false (no Events node)")
+
 	# Charge maximale : rythme d'apparition au plus haut pendant 8 s.
 	_player._invulnerable_time = 999.0
 	_spawner.elapsed = 900.0

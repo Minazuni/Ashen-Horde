@@ -603,6 +603,8 @@ func _behave(delta: float) -> bool:
 			return _exploder(delta, dist)
 		"blinker":
 			return _blinker(delta, dist)
+		"fleer":
+			return _flee(delta, dist, dir)
 	return false
 
 
@@ -709,6 +711,19 @@ func _blinker(delta: float, dist: float) -> bool:
 		_beh_time = 0.5
 		return true
 	return false
+
+
+## Fuyard (élite porte-relique) : s'éloigne du héros le plus proche.
+func _flee(delta: float, dist: float, dir: Vector3) -> bool:
+	# S'éloigne en gardant une distance, sans attaquer.
+	var speed := move_speed * 1.15
+	if slow_time > 0.0:
+		slow_time -= delta
+		speed *= slow_factor
+	velocity.x = -dir.x * speed
+	velocity.z = -dir.z * speed
+	rotation.y = atan2(dir.x, dir.z)  # opposé à la direction du joueur
+	return true
 
 
 # ---------- relief ----------

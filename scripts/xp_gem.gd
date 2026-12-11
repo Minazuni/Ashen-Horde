@@ -11,11 +11,36 @@ var _time := randf() * TAU
 @onready var _mesh: Node3D = $Mesh
 
 
+## Âme teintée (âmes dorées des événements) : matériau propre, seulement si `tinted`.
+var tint_color := Color(0.75, 0.88, 1.0)
+var tinted := false
+
 func _ready() -> void:
 	add_to_group("gems")
 	_player = get_tree().get_first_node_in_group("player")
 	if value > 1:
 		_mesh.scale = Vector3.ONE * minf(1.0 + 0.15 * value, 2.0)
+	if tinted:
+		_apply_tint()
+
+
+func _apply_tint() -> void:
+	var core := get_node_or_null("Mesh/Core") as MeshInstance3D
+	var halo := get_node_or_null("Mesh/Halo") as MeshInstance3D
+	if core:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = tint_color
+		m.emission_enabled = true
+		m.emission = tint_color
+		m.emission_energy_multiplier = 5.0
+		core.material_override = m
+	if halo:
+		var m2 := StandardMaterial3D.new()
+		m2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m2.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m2.albedo_color = Color(tint_color.r, tint_color.g, tint_color.b, 0.35)
+		halo.material_override = m2
 
 
 func _physics_process(delta: float) -> void:
