@@ -109,7 +109,7 @@ func update_stats(health: float, max_health: float, elapsed: float, kills: int) 
 	var hp := Vector2(ceilf(health), max_health)
 	if hp != _last_health:
 		_last_health = hp
-		_health_orb.set_value(health / maxf(max_health, 1.0), str(int(hp.x)), "/ %d" % int(max_health))
+		_health_orb.set_value(health / maxf(max_health, 1.0), "%d / %d" % [int(hp.x), int(max_health)])
 	var t := _format_time(elapsed)
 	if _time_label.text != t:
 		_time_label.text = t
@@ -119,7 +119,7 @@ func update_stats(health: float, max_health: float, elapsed: float, kills: int) 
 
 
 func update_xp(xp: int, needed: int, level: int) -> void:
-	_soul_orb.set_value(float(xp) / maxf(needed, 1), str(level), "niveau")
+	_soul_orb.set_value(float(xp) / maxf(needed, 1), "Niveau %d" % level)
 
 
 func show_game_over(elapsed: float, kills: int, level: int, unlocked: Array = [], zone := 1, ashes: Dictionary = {}) -> void:
@@ -369,14 +369,16 @@ func _build_bottom() -> void:
 
 	_health_orb = W.Orb.new(ORB_SIZE, Color(0.9, 0.12, 0.08), Color(0.3, 0.0, 0.02), Color(1.0, 0.55, 0.35, 0.7))
 	_health_orb.low_warning = true
+	_health_orb.text_color = Color(1.0, 0.72, 0.65)
 	_bottom.add_child(_health_orb)
 	_health_orb.position = Vector2(-ORB_SIZE * 0.32, height - ORB_SIZE - 2)
 
 	_soul_orb = W.Orb.new(ORB_SIZE, Color(0.55, 0.8, 1.0), Color(0.06, 0.16, 0.4), Color(0.8, 0.95, 1.0, 0.4))
 	_soul_orb.trail_speed = 3.0
+	_soul_orb.text_color = Color(0.72, 0.88, 1.0)
 	_bottom.add_child(_soul_orb)
 	_soul_orb.position = Vector2(width - ORB_SIZE * 0.68, height - ORB_SIZE - 2)
-	_soul_orb.set_value(0.0, "1", "niveau")
+	_soul_orb.set_value(0.0, "Niveau 1")
 
 	_slot_row = HBoxContainer.new()
 	_slot_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -823,7 +825,7 @@ func _build_zone_ui() -> void:
 	_buffs_box.add_theme_constant_override("separation", 6)
 	_buffs_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bottom.add_child(_buffs_box)
-	_buffs_box.position = Vector2(-ORB_SIZE * 0.2, -40)
+	_buffs_box.position = Vector2(ORB_SIZE * 0.85, -48)
 
 	_pickup_label = _label("", 20, GOLD)
 	add_child(_pickup_label)

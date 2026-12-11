@@ -25,7 +25,7 @@ class Orb extends Control:
 	var _trail := 1.0
 	var _text := ""
 	var _sub := ""
-	var _text_color := BONE
+	var text_color := BONE
 	var _pulse := 0.0
 	## Vitesse de descente de la traînée (part par seconde).
 	var trail_speed := 0.6
@@ -104,14 +104,21 @@ class Orb extends Control:
 			_frame.modulate = Color.WHITE
 		set_process(busy)
 
+	## Le centre de l'orbe reste dégagé : la valeur s'écrit sur une petite plaque
+	## posée au-dessus du cadre (« 730 / 730 », « Niveau 3 »).
 	func _draw_text() -> void:
+		var label := _text if _sub == "" else "%s %s" % [_text, _sub]
+		if label == "":
+			return
 		var d := _overlay.size.x
-		var c := Vector2(d * 0.5, d * 0.513)
-		if _sub != "":
-			Draw.text(_overlay, _text, c - Vector2(0, d * 0.04), int(d * 0.17), _text_color, 7)
-			Draw.text(_overlay, _sub, c + Vector2(0, d * 0.11), int(d * 0.085), BONE, 5)
-		else:
-			Draw.text(_overlay, _text, c, int(d * 0.17), _text_color, 7)
+		var font := ThemeDB.fallback_font
+		var fs := 15
+		var w := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 22
+		var plate := Rect2(Vector2(d * 0.5 - w * 0.5, -16), Vector2(w, 22))
+		_overlay.draw_rect(plate, Color(0.04, 0.03, 0.025, 0.92))
+		_overlay.draw_rect(plate, Color(0.55, 0.42, 0.24), false, 1.5)
+		_overlay.draw_rect(plate.grow(-3), Color(0.92, 0.76, 0.45, 0.25), false, 1.0)
+		Draw.text(_overlay, label, plate.get_center(), fs, text_color, 4)
 
 
 # ---------------------------------------------------------------- case de compétence
