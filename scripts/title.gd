@@ -12,6 +12,9 @@ const Mythics := preload("res://scripts/mythics.gd")
 const Mastery := preload("res://scripts/mastery.gd")
 const TavernHub := preload("res://scripts/tavern_hub.gd")
 var _settings: Control
+const NpcUI := preload("res://scripts/npc_ui.gd")
+const HoverCard := preload("res://scripts/hover_card.gd")
+const Maps := preload("res://scripts/maps.gd")
 const GAME_SCENE := "res://scenes/main.tscn"
 const CharacterModel := preload("res://scripts/character_model.gd")
 const ModelStyle := preload("res://scripts/model_style.gd")
@@ -57,6 +60,7 @@ var _in_tavern := false
 var _hub_class := ""
 var _tavern_total: Label
 var _relic_view: Control
+var _forge_ashes: Label
 var _relic_scroll: ScrollContainer
 var _relic_content: VBoxContainer
 var _relic_balance: Label
@@ -98,6 +102,10 @@ func _ready() -> void:
 		var b := _main_view.find_child("Settings", true, false) as Button
 		if b and _main_view.visible:
 			b.grab_focus())
+	var hover_card := HoverCard.new()
+	_ui.add_child(hover_card)
+	hover_card.hide_card()
+	HoverCard.current = hover_card
 	_show(_mp_view if Net.active or Net.last_error != "" else _main_view)
 	_update_knight_look(GameData.selected_class)
 	if "--smoke-test" in OS.get_cmdline_user_args():
@@ -144,6 +152,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _show(view: Control) -> void:
+	if HoverCard.current != null:
+		HoverCard.current.hide_card()
 	# Dans la Taverne, « retour au menu » ramène dans la salle ; on n'en sort que par Échap.
 	if _in_tavern and view == _main_view:
 		view = _tavern_view
@@ -925,15 +935,13 @@ func _build_relic_view() -> Control:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UI.panel_style(0.9))
+	panel.add_theme_stylebox_override("panel", NpcUI.panel_style())
 	center.add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 14)
 	panel.add_child(box)
 
-	var title := UI.label("RELIQUAIRE", 32, UI.GOLD)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
+	box.add_child(NpcUI.banner("RELIQUAIRE"))
 
 	var balance_row := HBoxContainer.new()
 	balance_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -945,7 +953,7 @@ func _build_relic_view() -> Control:
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.custom_minimum_size = Vector2(700, 480)
+	scroll.custom_minimum_size = Vector2(1080, 470)
 	box.add_child(scroll)
 	_relic_scroll = scroll
 
@@ -954,7 +962,7 @@ func _build_relic_view() -> Control:
 	_relic_content.add_theme_constant_override("separation", 12)
 	scroll.add_child(_relic_content)
 
-	var back := UI.button("Retour", Vector2(200, 44))
+	var back := NpcUI.button("Retour", Vector2(200, 44))
 	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	back.pressed.connect(func(): _show(_tavern_view))
 	box.add_child(back)
@@ -973,20 +981,36 @@ func _refresh_relic_content() -> void:
 		_relic_balance.text = "%d" % ashes
 
 	_relic_content.add_child(_section("Outils"))
-	_relic_content.add_child(_relic_tool_row("Relances de départ", int(GameData.relic()["rerolls"]), 2, GameData.reroll_cost(), func() -> bool: return GameData.buy_reroll()))
-	_relic_content.add_child(_relic_tool_row("Bannir", int(GameData.relic()["banish"]), 3, GameData.banish_cost(), func() -> bool: return GameData.buy_banish()))
-	_relic_content.add_child(_relic_tool_row("Penchant de rareté", int(GameData.relic()["rarity"]), 3, GameData.rarity_cost(), func() -> bool: return GameData.buy_rarity()))
+	var tools_box := VBoxContainer.new()
+	tools_box.add_theme_constant_override("separation", 6)
+	_relic_content.add_child(tools_box)
+	tools_box.add_child(_relic_tool_row("Relances de départ", int(GameData.relic()["rerolls"]), 2, GameData.reroll_cost(), func() -> bool: return GameData.buy_reroll()))
+	tools_box.add_child(_relic_tool_row("Bannir", int(GameData.relic()["banish"]), 3, GameData.banish_cost(), func() -> bool: return GameData.buy_banish()))
+	tools_box.add_child(_relic_tool_row("Penchant de rareté", int(GameData.relic()["rarity"]), 3, GameData.rarity_cost(), func() -> bool: return GameData.buy_rarity()))
 	var rank_rarity := mini(int(GameData.relic()["rarity"]), Upgrades.RARITY_BIAS.size() - 1)
 	var weights: Array = Upgrades.RARITY_BIAS[rank_rarity]
-	_relic_content.add_child(_wrapped("Bronze %d %% · Argent %d %% · Or %d %%" % [int(weights[0]), int(weights[1]), int(weights[2])], 13, UI.BONE_DIM))
+	var rarity_text: String = "Bronze %d %% · Argent %d %% · Or %d %%" % [int(weights[0]), int(weights[1]), int(weights[2])]
+	var rarity_label := UI.label(rarity_text, 13, UI.BONE_DIM)
+	tools_box.add_child(rarity_label)
 
 	_relic_content.add_child(_section("Diamants"))
+	var diamond_grid := GridContainer.new()
+	diamond_grid.columns = 4
+	diamond_grid.add_theme_constant_override("h_separation", 10)
+	diamond_grid.add_theme_constant_override("v_separation", 10)
+	_relic_content.add_child(diamond_grid)
 	for d in Upgrades.DIAMONDS:
-		_relic_content.add_child(_relic_diamond_card(d))
+		diamond_grid.add_child(_relic_diamond_card(d))
 
 	_relic_content.add_child(_section("Fusions"))
+	var fusion_grid := GridContainer.new()
+	fusion_grid.columns = 3
+	fusion_grid.add_theme_constant_override("h_separation", 10)
+	fusion_grid.add_theme_constant_override("v_separation", 10)
+	_relic_content.add_child(fusion_grid)
 	for f in Upgrades.FUSIONS:
-		_relic_content.add_child(_relic_fusion_card(f))
+		fusion_grid.add_child(_relic_fusion_card(f))
+
 	_relic_content.add_child(_section("Bénédictions"))
 	var by_category := {}
 	for u in Upgrades.LIST:
@@ -999,8 +1023,13 @@ func _refresh_relic_content() -> void:
 		if by_category.has(cat):
 			var cat_def: Dictionary = Upgrades.CATEGORIES[cat]
 			_relic_content.add_child(_relic_subsection(cat_def.name))
+			var cat_grid := GridContainer.new()
+			cat_grid.columns = 4
+			cat_grid.add_theme_constant_override("h_separation", 10)
+			cat_grid.add_theme_constant_override("v_separation", 10)
+			_relic_content.add_child(cat_grid)
 			for u in by_category[cat]:
-				_relic_content.add_child(_relic_augment_row(u))
+				cat_grid.add_child(_relic_augment_row(u))
 
 
 func _relic_refresh_keep_scroll() -> void:
@@ -1034,21 +1063,20 @@ func _relic_affinity_dots(rank: int) -> String:
 
 
 func _relic_tool_row(title: String, rank: int, max_rank: int, cost: int, buy_func: Callable) -> Control:
-	var row := PanelContainer.new()
-	row.add_theme_stylebox_override("panel", UI.box_style(Color(0.07, 0.065, 0.06, 0.95), Color(0.25, 0.2, 0.14)))
+	var tile := NpcUI.tile(UI.BRONZE)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
-	row.add_child(h)
+	tile.add_child(h)
 	var name_label := UI.label(title, 16, UI.BONE)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(name_label)
 	h.add_child(UI.label("%d/%d" % [rank, max_rank], 15, UI.BONE_DIM))
-	var b := UI.button("", Vector2(0, 36))
+	var b := NpcUI.button("", Vector2(0, 30))
 	if cost < 0:
 		b.text = "Complet"
 		b.disabled = true
 	else:
-		b.text = "Acheter — %d" % cost
+		b.text = "Acheter %d" % cost
 		b.disabled = int(GameData.data.get("ashes", 0)) < cost
 		b.pressed.connect(func() -> void:
 			if buy_func.call():
@@ -1056,20 +1084,39 @@ func _relic_tool_row(title: String, rank: int, max_rank: int, cost: int, buy_fun
 				_relic_refresh_keep_scroll()
 		)
 	h.add_child(b)
-	return row
+	# Hover.
+	var build_info := func() -> Dictionary:
+		var lines: Array = []
+		match title:
+			"Relances de départ":
+				lines.append("Relances de choix d'augment au début de chaque partie.")
+			"Bannir":
+				lines.append("Retirer définitivement un augment des tirages d'une partie.")
+			"Penchant de rareté":
+				var cur_rank := mini(int(GameData.relic()["rarity"]), Upgrades.RARITY_BIAS.size() - 1)
+				var cur_weights: Array = Upgrades.RARITY_BIAS[cur_rank]
+				var next_rank := mini(cur_rank + 1, Upgrades.RARITY_BIAS.size() - 1)
+				var next_weights: Array = Upgrades.RARITY_BIAS[next_rank]
+				lines.append("Chances actuelles : Bronze %d%%, Argent %d%%, Or %d%%" % [int(cur_weights[0]), int(cur_weights[1]), int(cur_weights[2])])
+				if next_rank != cur_rank:
+					lines.append("Rang suivant : Bronze %d%%, Argent %d%%, Or %d%%" % [int(next_weights[0]), int(next_weights[1]), int(next_weights[2])])
+				else:
+					lines.append("Rang maximal atteint.")
+		return {"title": title, "color": UI.BRONZE, "lines": lines}
+	HoverCard.attach(tile, build_info)
+	return tile
 
 
 func _relic_diamond_card(d: Dictionary) -> Control:
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UI.box_style(Color(0.06, 0.055, 0.05, 0.95), Color(0.35, 0.28, 0.2)))
+	var accent := UI.GOLD
+	var tile := NpcUI.tile(accent)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
-	card.add_child(box)
-	var name_label := UI.label(d.name, 18, UI.GOLD)
+	tile.add_child(box)
+	var name_label := UI.label(str(d.get("name", "")), 16, accent)
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(name_label)
-	var desc := _wrapped(d.desc, 14, UI.BONE)
-	box.add_child(desc)
-	var id: String = d.id
+	var id: String = str(d.get("id", ""))
 	if id in GameData.DIAMOND_START:
 		box.add_child(UI.label("Disponible", 14, UI.SOUL))
 	elif GameData.is_diamond_unlocked(id):
@@ -1077,7 +1124,7 @@ func _relic_diamond_card(d: Dictionary) -> Control:
 	else:
 		var cost := GameData.diamond_cost(id)
 		if cost >= 0:
-			var btn := UI.button("Débloquer — %d" % cost, Vector2(0, 38))
+			var btn := NpcUI.button("Débloquer %d" % cost, Vector2(0, 30))
 			btn.disabled = int(GameData.data.get("ashes", 0)) < cost
 			btn.pressed.connect(func() -> void:
 				if GameData.buy_diamond(id):
@@ -1090,34 +1137,34 @@ func _relic_diamond_card(d: Dictionary) -> Control:
 				box.add_child(UI.label("ou vaincre %s" % boss, 13, UI.BONE_DIM))
 		else:
 			box.add_child(UI.label("Débloqué", 14, UI.GOLD))
-	return card
+	# Hover.
+	var build_info := func() -> Dictionary:
+		var lines: Array = [str(d.get("desc", ""))]
+		if id in GameData.DIAMOND_BOSS:
+			lines.append("ou vaincre %s" % GameData.DIAMOND_BOSS[id])
+		return {"title": str(d.get("name", "")), "color": accent, "lines": lines}
+	HoverCard.attach(tile, build_info)
+	return tile
 
 
 func _relic_augment_row(u: Dictionary) -> Control:
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UI.box_style(Color(0.07, 0.065, 0.06, 0.95), Color(0.25, 0.2, 0.14)))
+	var accent := UI.GOLD
+	var tile := NpcUI.tile(accent)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
-	card.add_child(box)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 10)
-	box.add_child(head)
-	var name_label := UI.label(u.name, 16, UI.GOLD)
-	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(name_label)
+	tile.add_child(box)
+	var name_label := UI.label(str(u.get("name", "")), 15, accent)
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(name_label)
 	if u.kind != "int":
 		var rank := int(GameData.relic()["affinity"].get(u.id, 0))
-		head.add_child(UI.label(_relic_affinity_dots(rank), 14, UI.BONE_DIM))
-		var current_val := _relic_bronze_value(u, rank)
-		var next_val := _relic_bronze_value(u, rank + 1)
-		var text := "Bronze %s → %s" % [_fmt_relic_amount(current_val, u.kind), _fmt_relic_amount(next_val, u.kind)]
-		head.add_child(UI.label(text, 13, UI.BONE_DIM))
+		box.add_child(UI.label(_relic_affinity_dots(rank), 13, UI.BONE_DIM))
 	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 8)
+	buttons.add_theme_constant_override("separation", 4)
 	box.add_child(buttons)
 	var affinity_cost := GameData.affinity_cost(u.id)
 	if affinity_cost >= 0:
-		var aff_btn := UI.button("Affinité — %d" % affinity_cost, Vector2(0, 32))
+		var aff_btn := NpcUI.button("Affinité %d" % affinity_cost, Vector2(0, 28))
 		aff_btn.disabled = int(GameData.data.get("ashes", 0)) < affinity_cost
 		aff_btn.pressed.connect(func() -> void:
 			if GameData.buy_affinity(u.id):
@@ -1128,7 +1175,7 @@ func _relic_augment_row(u: Dictionary) -> Control:
 	var max_cost := GameData.max_cost(u.id)
 	if max_cost >= 0:
 		var base_max := int(u.max)
-		var max_btn := UI.button("Rang max %d → %d — %d" % [base_max, base_max + 1, max_cost], Vector2(0, 32))
+		var max_btn := NpcUI.button("Max %d→%d %d" % [base_max, base_max + 1, max_cost], Vector2(0, 28))
 		max_btn.disabled = int(GameData.data.get("ashes", 0)) < max_cost
 		max_btn.pressed.connect(func() -> void:
 			if GameData.buy_max(u.id):
@@ -1137,8 +1184,37 @@ func _relic_augment_row(u: Dictionary) -> Control:
 		)
 		buttons.add_child(max_btn)
 	else:
-		buttons.add_child(UI.label("Rang max +1 acquis", 13, UI.GOLD))
-	return card
+		var max_label := UI.label("Max +1 acquis", 13, UI.GOLD)
+		buttons.add_child(max_label)
+	# Hover.
+	var build_info := func() -> Dictionary:
+		var lines: Array = []
+		var desc_template: String = str(u.get("desc", ""))
+		var current_val := _relic_bronze_value(u, int(GameData.relic()["affinity"].get(u.id, 0)))
+		var cur_text := _fmt_relic_amount(current_val, u.kind)
+		var desc_filled := desc_template % cur_text
+		lines.append(desc_filled)
+		if u.kind != "int":
+			var rank := int(GameData.relic()["affinity"].get(u.id, 0))
+			lines.append("Affinité %d/3 : %s" % [rank, _relic_affinity_dots(rank)])
+			if rank < 3:
+				var next_val := _relic_bronze_value(u, rank + 1)
+				lines.append("Rang suivant : %s → %s" % [cur_text, _fmt_relic_amount(next_val, u.kind)])
+		var base_max := int(u.max)
+		var max_bonus := 1 if u.id in GameData.relic()["max_bonus"] else 0
+		var mythic_bonus := int(Upgrades.mythic_bonus.get(u.id, 0))
+		lines.append("Rang max de base : %d" % base_max)
+		if max_bonus > 0 or mythic_bonus > 0:
+			lines.append("Rang max acheté : %d" % (base_max + max_bonus + mythic_bonus))
+		var aff_cost := GameData.affinity_cost(u.id)
+		if aff_cost >= 0:
+			lines.append("Affinité : %d Cendres" % aff_cost)
+		var mx_cost := GameData.max_cost(u.id)
+		if mx_cost >= 0:
+			lines.append("Max +1 : %d Cendres" % mx_cost)
+		return {"title": str(u.get("name", "")), "color": accent, "lines": lines}
+	HoverCard.attach(tile, build_info)
+	return tile
 
 
 func _relic_subsection(text: String) -> Control:
@@ -1267,30 +1343,29 @@ func _build_forge_view() -> Control:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UI.panel_style(0.9))
+	panel.add_theme_stylebox_override("panel", NpcUI.panel_style())
 	center.add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 14)
 	panel.add_child(box)
 
-	var title := UI.label("FORGE", 32, UI.GOLD)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-	var resources_label := UI.label("", 16, UI.BONE_DIM)
+	box.add_child(NpcUI.banner("LA FORGE"))
+	var resources_label := UI.label("", 18, UI.GOLD)
+	_forge_ashes = resources_label
 	resources_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(resources_label)
 
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.custom_minimum_size = Vector2(760, 480)
+	scroll.custom_minimum_size = Vector2(1080, 470)
 	box.add_child(scroll)
 	_forge_content = VBoxContainer.new()
 	_forge_content.add_theme_constant_override("separation", 12)
 	_forge_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_forge_content)
 
-	var back := UI.button("Retour", Vector2(200, 44))
+	var back := NpcUI.button("Retour", Vector2(200, 44))
 	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	back.pressed.connect(func(): _show(_tavern_view))
 	box.add_child(back)
@@ -1304,28 +1379,60 @@ func _refresh_forge_view() -> void:
 		return
 	for child in _forge_content.get_children():
 		child.queue_free()
-	# Craft mythique en tête de la forge.
-	_forge_content.add_child(_section("Craft mythique"))
-	# Les mythiques qu'on peut forger tout de suite d'abord.
-	var owned_res: Dictionary = GameData.data.get("resources", {})
-	var mythic_defs: Array = Mythics.LIST.filter(func(d) -> bool: return Mythics.can_craft(d, owned_res))
-	mythic_defs.append_array(Mythics.LIST.filter(func(d) -> bool: return not Mythics.can_craft(d, owned_res)))
+	var resources: Dictionary = GameData.data.get("resources", {})
+	# Met à jour le solde de Cendres.
+	if _forge_ashes:
+		_forge_ashes.text = "Cendres : %d" % int(GameData.data.get("ashes", 0))
+	# Recettes mythiques.
+	_forge_content.add_child(_section("Recettes mythiques"))
+	var mythic_grid := GridContainer.new()
+	mythic_grid.columns = 4
+	mythic_grid.add_theme_constant_override("h_separation", 10)
+	mythic_grid.add_theme_constant_override("v_separation", 10)
+	_forge_content.add_child(mythic_grid)
+	var mythic_defs: Array = Mythics.LIST.filter(func(d) -> bool: return Mythics.can_craft(d, resources))
+	mythic_defs.append_array(Mythics.LIST.filter(func(d) -> bool: return not Mythics.can_craft(d, resources)))
 	for def in mythic_defs:
-		_forge_content.add_child(_mythic_card(def))
-	# Stock de ressources.
-	var res_text := "Ressources rares : "
-	for id in GameData.data.get("resources", {}).keys():
-		res_text += "%s x%d   " % [str(Gear.RESOURCES.filter(func(r): return r.id == id)[0].name), int(GameData.data.resources[id])]
-	var res_label := UI.label(res_text, 16, UI.BONE_DIM)
-	_forge_content.add_child(res_label)
-	# Tri par famille.
+		mythic_grid.add_child(_mythic_card(def))
+	# Ressources rares.
+	_forge_content.add_child(_section("Ressources rares"))
+	var res_grid := GridContainer.new()
+	res_grid.columns = 5
+	res_grid.add_theme_constant_override("h_separation", 8)
+	res_grid.add_theme_constant_override("v_separation", 8)
+	_forge_content.add_child(res_grid)
+	for res in Gear.RESOURCES:
+		var res_id: String = str(res.get("id", ""))
+		var count: int = int(resources.get(res_id, 0))
+		var res_tile := NpcUI.tile(UI.BRONZE if count > 0 else UI.LOCKED, Vector2(180, 40))
+		var res_label_inner := UI.label("%s ×%d" % [str(res.get("name", res_id)), count], 14, UI.BONE if count > 0 else UI.LOCKED)
+		res_label_inner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		res_tile.add_child(res_label_inner)
+		res_grid.add_child(res_tile)
+		var prov: String = _resource_provenance(res)
+		var users: Array = []
+		for m in Mythics.LIST:
+			if res_id in m.get("recipe", {}):
+				users.append(str(m.get("name", "")))
+		var build_info := func() -> Dictionary:
+			var lines: Array = [prov]
+			if not users.is_empty():
+				lines.append("Utilisée par : " + ", ".join(users))
+			return {"title": str(res.get("name", res_id)), "color": UI.BRONZE, "lines": lines}
+		HoverCard.attach(res_tile, build_info)
+	# Sections par famille d'objets.
 	for slot in Gear.SLOTS:
-		var pieces := GameData.gear_collection().filter(func(p): return p.get("slot", "") == slot)
+		var pieces: Array = GameData.gear_collection().filter(func(p): return p.get("slot", "") == slot)
 		if pieces.is_empty():
 			continue
 		_forge_content.add_child(_section(_slot_display_name(slot)))
+		var piece_grid := GridContainer.new()
+		piece_grid.columns = 3
+		piece_grid.add_theme_constant_override("h_separation", 10)
+		piece_grid.add_theme_constant_override("v_separation", 10)
+		_forge_content.add_child(piece_grid)
 		for piece in pieces:
-			_forge_content.add_child(_forge_piece_card(piece))
+			piece_grid.add_child(_forge_piece_card(piece))
 
 
 func _slot_display_name(slot: String) -> String:
@@ -1333,28 +1440,28 @@ func _slot_display_name(slot: String) -> String:
 
 
 func _forge_piece_card(piece: Dictionary) -> Control:
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UI.box_style(Color(0.07, 0.065, 0.06, 0.95), Color(0.25, 0.2, 0.14)))
+	var rarity: String = str(piece.get("rarity", "common"))
+	var accent: Color
+	match rarity:
+		"common": accent = UI.BRONZE
+		"rare": accent = Color(0.6, 0.75, 0.95)
+		"legendary": accent = UI.GOLD
+		"mythic": accent = Color(1.0, 0.45, 0.15)
+		_: accent = UI.BRONZE
+	var tile := NpcUI.tile(accent)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
-	card.add_child(box)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 10)
-	box.add_child(head)
-	var name_label := UI.label(Gear.display_name(piece), 18, UI.GOLD)
-	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(name_label)
-	head.add_child(UI.label("Niveau %d" % int(piece.get("level", 1)), 14, UI.BONE_DIM))
-	var desc := _wrapped(Gear.piece_description(piece), 14, UI.BONE)
-	box.add_child(desc)
+	tile.add_child(box)
+	box.add_child(UI.label(Gear.display_name(piece), 15, accent))
+	box.add_child(UI.label("Niveau %d" % int(piece.get("level", 1)), 13, UI.BONE_DIM))
 	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 6)
+	buttons.add_theme_constant_override("separation", 4)
 	box.add_child(buttons)
 	var uid: int = int(piece.get("uid", 0))
 	# Tremper.
 	if int(piece.get("level", 1)) < 5:
 		var cost := 40 * int(piece.get("level", 1))
-		var temper_btn := UI.button("Tremper — %d" % cost, Vector2(0, 36))
+		var temper_btn := NpcUI.button("Tremper %d" % cost, Vector2(0, 30))
 		temper_btn.disabled = int(GameData.data.get("ashes", 0)) < cost
 		temper_btn.pressed.connect(func() -> void:
 			if GameData.forge_temper(uid):
@@ -1369,7 +1476,7 @@ func _forge_piece_card(piece: Dictionary) -> Control:
 		if reforge_index >= 0:
 			var target_affix: Dictionary = affixes[reforge_index]
 			if target_affix.get("id", "") != "aug_boost":
-				var reforge_btn := UI.button("Retailler affixe %d — 60" % (reforge_index + 1), Vector2(0, 36))
+				var reforge_btn := NpcUI.button("Retailler %d" % (reforge_index + 1), Vector2(0, 30))
 				reforge_btn.disabled = not can_reforge
 				reforge_btn.pressed.connect(func() -> void:
 					if GameData.forge_reforge(uid, reforge_index):
@@ -1381,7 +1488,7 @@ func _forge_piece_card(piece: Dictionary) -> Control:
 				var affix: Dictionary = affixes[i]
 				if affix.get("id", "") == "aug_boost":
 					continue
-				var reforge_btn := UI.button("Retailler %d — 60" % (i + 1), Vector2(0, 36))
+				var reforge_btn := NpcUI.button("Retailler %d" % (i + 1), Vector2(0, 30))
 				reforge_btn.disabled = not can_reforge
 				reforge_btn.pressed.connect(func() -> void:
 					if GameData.forge_reforge(uid, i):
@@ -1389,7 +1496,7 @@ func _forge_piece_card(piece: Dictionary) -> Control:
 						_refresh_forge_view())
 				buttons.add_child(reforge_btn)
 	# Récupérer (double confirmation).
-	var salvage_btn := UI.button("Récupérer — confirmer" if _salvage_confirm_uid == uid else "Récupérer", Vector2(0, 36))
+	var salvage_btn := NpcUI.button("Récupérer" if _salvage_confirm_uid != uid else "Confirmer", Vector2(0, 30))
 	salvage_btn.pressed.connect(func() -> void:
 		if _salvage_confirm_uid == uid:
 			if GameData.forge_salvage(uid):
@@ -1398,90 +1505,110 @@ func _forge_piece_card(piece: Dictionary) -> Control:
 				_refresh_forge_view()
 		else:
 			_salvage_confirm_uid = uid
-			salvage_btn.text = "Récupérer — confirmer")
+			salvage_btn.text = "Confirmer")
 	buttons.add_child(salvage_btn)
-	return card
+	# Hover.
+	var build_info := func() -> Dictionary:
+		var lines: Array = Array(Gear.piece_description(piece).split("\n"))
+		var costs: Array = []
+		if int(piece.get("level", 1)) < 5:
+			costs.append("Tremper : %d Cendres" % (40 * int(piece.get("level", 1))))
+		if not affixes.is_empty():
+			costs.append("Retailler : 60 Cendres + 1 ressource rare")
+		costs.append("Récupérer : récupère des ressources")
+		return {"title": Gear.display_name(piece), "color": accent, "subtitle": "Niveau %d" % int(piece.get("level", 1)), "lines": lines, "footer": " ; ".join(costs)}
+	HoverCard.attach(tile, build_info)
+	return tile
 
 
 ## Carte d'un mythique à la forge : présentation, recette et bouton Forger.
 func _mythic_card(def: Dictionary) -> Control:
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UI.box_style(Color(0.07, 0.065, 0.06, 0.95), Color(1.0, 0.45, 0.15)))
+	var accent := Color(1.0, 0.45, 0.15)
+	var tile := NpcUI.tile(accent, Vector2(250, 0))
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
-	card.add_child(box)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 10)
-	box.add_child(head)
-	var id: String = def.get("id", "")
-	var name_color: Color = Color(1.0, 0.45, 0.15)
-	var name_label := UI.label(str(def.get("name", "")), 18, name_color)
-	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(name_label)
+	tile.add_child(box)
+	var name_label := UI.label(str(def.get("name", "")), 16, accent)
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(name_label)
 	var cls: String = str(def.get("cls", ""))
-	head.add_child(UI.label("Universel" if cls == "" else str(GameData.get_class_data(cls).get("name", cls)), 14, UI.BONE_DIM))
-	# Augments de départ.
-	var aug_parts: Array[String] = []
-	var augments: Dictionary = def.get("augments", {})
-	for aug_id in augments:
-		var aug_name: String = Upgrades.base_def(aug_id).get("name", aug_id)
-		aug_parts.append("%s +%d" % [aug_name, int(augments[aug_id])])
-	box.add_child(_wrapped("Augments de départ (plafond relevé d'autant) : %s" % ", ".join(aug_parts), 13, UI.BONE_DIM))
-	box.add_child(_wrapped(str(def.get("rule", "")), 14, UI.BONE))
-	# Recette : possédé / requis.
-	var owned_res: Dictionary = GameData.data.get("resources", {})
-	var recipe_parts: Array[String] = []
+	var cls_text: String = "Universel" if cls == "" else str(GameData.get_class_data(cls).get("name", cls))
+	var cls_label := UI.label(cls_text, 12, UI.BONE_DIM)
+	box.add_child(cls_label)
 	var recipe: Dictionary = def.get("recipe", {})
-	var recipes_ok := true
+	var owned_res: Dictionary = GameData.data.get("resources", {})
+	var total_required: int = 0
+	var total_owned: int = 0
 	for res_id in recipe:
-		var res_name := str(res_id)
-		for r in Gear.RESOURCES:
-			if r.id == res_id:
-				res_name = r.name
-				break
 		var required: int = int(recipe[res_id])
 		var owned: int = int(owned_res.get(res_id, 0))
-		recipe_parts.append("%s %d/%d" % [res_name, owned, required])
-		if owned < required:
-			recipes_ok = false
-	box.add_child(_wrapped("Recette : %s" % ", ".join(recipe_parts), 13, UI.BONE_DIM))
-	var craft_btn := UI.button("Forger", Vector2(0, 36))
-	craft_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-	craft_btn.disabled = not recipes_ok
-	craft_btn.pressed.connect(func() -> void:
-		var msg := GameData.craft_mythic(id)
-		if msg != "":
-			Sound.play("click")
-			_refresh_forge_view()
-		else:
-			pass)
-	box.add_child(craft_btn)
-	return card
+		total_required += required
+		total_owned += mini(owned, required)
+	var bar := UI.progress_bar(total_owned, total_required, accent)
+	bar.custom_minimum_size = Vector2(0, 6)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(bar)
+	box.add_child(UI.label("%d/%d ingrédients" % [total_owned, total_required], 12, UI.BONE_DIM))
+	var can_craft: bool = Mythics.can_craft(def, owned_res)
+	if can_craft:
+		var craft_btn := NpcUI.button("Forger", Vector2(0, 30))
+		craft_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		craft_btn.pressed.connect(func() -> void:
+			var msg := GameData.craft_mythic(str(def.get("id", "")))
+			if msg != "":
+				Sound.play("click")
+				_refresh_forge_view()
+		)
+		box.add_child(craft_btn)
+	var build_info := func() -> Dictionary:
+		var info: Dictionary = {"title": str(def.get("name", "")), "color": accent, "subtitle": cls_text}
+		var sections: Array = []
+		var aug_parts: Array[String] = []
+		var augments: Dictionary = def.get("augments", {})
+		for aug_id in augments:
+			var aug_name: String = Upgrades.base_def(aug_id).get("name", aug_id)
+			aug_parts.append("%s +%d" % [aug_name, int(augments[aug_id])])
+		if not aug_parts.is_empty():
+			sections.append({"header": "Augments de départ", "lines": [", ".join(aug_parts) + " (plafond relevé d'autant)"]})
+		sections.append({"header": "Effet", "lines": [str(def.get("rule", ""))]})
+		var recipe_lines: Array = []
+		for res_id in recipe:
+			var required: int = int(recipe[res_id])
+			var owned: int = int(owned_res.get(res_id, 0))
+			var res_name: String = str(res_id)
+			var prov: String = ""
+			for r in Gear.RESOURCES:
+				if r.id == res_id:
+					res_name = r.name
+					prov = _resource_provenance(r)
+					break
+			recipe_lines.append(["%s  %d/%d  ·  %s" % [res_name, owned, required, prov], Color(0.55, 0.85, 0.45) if owned >= required else Color(0.9, 0.45, 0.4)])
+		sections.append({"header": "Recette", "lines": recipe_lines})
+		info["sections"] = sections
+		info["footer"] = "2 mythiques portés au plus ; chacun ajoute une Braise de corruption."
+		return info
+	HoverCard.attach(tile, build_info)
+	return tile
 
 
 ## Carte d'une fusion au Reliquaire : apprendre la recette ou renforcer.
 func _relic_fusion_card(f: Dictionary) -> Control:
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UI.box_style(Color(0.07, 0.065, 0.06, 0.95), Color(0.35, 0.28, 0.2)))
+	var accent := UI.GOLD
+	var tile := NpcUI.tile(accent)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
-	card.add_child(box)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 10)
-	box.add_child(head)
-	var name_label := UI.label(f.name, 16, UI.GOLD)
-	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(name_label)
+	tile.add_child(box)
+	var name_label := UI.label(str(f.get("name", "")), 16, accent)
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(name_label)
 	var a_name: String = Upgrades.base_def(f.a).get("name", "???")
 	var b_name: String = Upgrades.base_def(f.b).get("name", "???")
-	head.add_child(UI.label("%s + %s" % [a_name, b_name], 13, UI.BONE_DIM))
-	var desc := _wrapped(f.desc, 14, UI.BONE)
-	box.add_child(desc)
-	var id: String = f.id
+	box.add_child(UI.label("%s + %s" % [a_name, b_name], 12, UI.BONE_DIM))
+	var id: String = str(f.get("id", ""))
 	if not GameData.fusion_known(id):
 		var learn_cost := GameData.fusion_learn_cost(id)
 		if learn_cost >= 0:
-			var btn := UI.button("Apprendre — %d" % learn_cost, Vector2(0, 36))
+			var btn := NpcUI.button("Apprendre %d" % learn_cost, Vector2(0, 28))
 			btn.disabled = int(GameData.data.get("ashes", 0)) < learn_cost
 			btn.pressed.connect(func() -> void:
 				if GameData.buy_fusion(id):
@@ -1493,10 +1620,10 @@ func _relic_fusion_card(f: Dictionary) -> Control:
 			box.add_child(UI.label("Débloqué", 14, UI.GOLD))
 	else:
 		var rank := GameData.fusion_rank(id)
-		head.add_child(UI.label("Rang %d" % rank, 14, UI.BONE_DIM))
+		box.add_child(UI.label("Rang %d" % rank, 14, UI.BONE_DIM))
 		var upgrade_cost := GameData.fusion_upgrade_cost(id)
 		if upgrade_cost >= 0:
-			var btn := UI.button("Renforcer — %d" % upgrade_cost, Vector2(0, 36))
+			var btn := NpcUI.button("Renforcer %d" % upgrade_cost, Vector2(0, 28))
 			btn.disabled = int(GameData.data.get("ashes", 0)) < upgrade_cost
 			btn.pressed.connect(func() -> void:
 				if GameData.upgrade_fusion(id):
@@ -1506,7 +1633,25 @@ func _relic_fusion_card(f: Dictionary) -> Control:
 			box.add_child(btn)
 		else:
 			box.add_child(UI.label("Rang maximal", 13, UI.GOLD))
-	return card
+	# Hover.
+	var build_info := func() -> Dictionary:
+		var lines: Array = [str(f.get("desc", ""))]
+		var bonus: Array = f.get("bonus", [])
+		if not bonus.is_empty():
+			lines.append("Bonus par rang : " + ", ".join(bonus.map(func(b): return str(b))))
+		lines.append("Fusion : %s + %s" % [a_name, b_name])
+		var learn_cost := GameData.fusion_learn_cost(id)
+		if learn_cost >= 0:
+			lines.append("Apprendre : %d Cendres" % learn_cost)
+		else:
+			var rank := GameData.fusion_rank(id)
+			lines.append("Rang actuel : %d" % rank)
+			var up_cost := GameData.fusion_upgrade_cost(id)
+			if up_cost >= 0:
+				lines.append("Renforcer : %d Cendres" % up_cost)
+		return {"title": str(f.get("name", "")), "color": accent, "lines": lines}
+	HoverCard.attach(tile, build_info)
+	return tile
 
 
 # ---------- tableau des contrats ----------
@@ -1518,15 +1663,13 @@ func _build_contracts_view() -> Control:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UI.panel_style(0.9))
+	panel.add_theme_stylebox_override("panel", NpcUI.panel_style())
 	center.add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 14)
 	panel.add_child(box)
 
-	var title := UI.label("TABLEAU DES CONTRATS", 32, UI.GOLD)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
+	box.add_child(NpcUI.banner("CONTRATS"))
 	var sub := UI.label("Accomplis un contrat pour gagner des Cendres. Un nouveau le remplace aussitôt.", 15, UI.BONE_DIM)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(sub)
@@ -1534,14 +1677,14 @@ func _build_contracts_view() -> Control:
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.custom_minimum_size = Vector2(700, 480)
+	scroll.custom_minimum_size = Vector2(780, 440)
 	box.add_child(scroll)
 	_contracts_content = VBoxContainer.new()
 	_contracts_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_contracts_content.add_theme_constant_override("separation", 12)
 	scroll.add_child(_contracts_content)
 
-	var back := UI.button("Retour", Vector2(200, 44))
+	var back := NpcUI.button("Retour", Vector2(200, 44))
 	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	back.pressed.connect(func(): _show(_tavern_view))
 	box.add_child(back)
@@ -1559,27 +1702,26 @@ func _refresh_contracts_view() -> void:
 	for i in list.size():
 		_contracts_content.add_child(_contract_card(list[i], i))
 	var can_reject: bool = GameData.can_reject_contract()
-	_contracts_content.add_child(UI.label("Un rejet par jour" if can_reject else "Rejet déjà utilisé aujourd'hui", 13, UI.BONE_DIM))
+	var info_label := UI.label("Un rejet par jour" if can_reject else "Rejet déjà utilisé aujourd'hui", 13, UI.BONE_DIM)
+	_contracts_content.add_child(info_label)
 
 
 func _contract_card(c: Dictionary, index: int) -> Control:
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UI.box_style(Color(0.07, 0.065, 0.06, 0.95), Color(0.25, 0.2, 0.14)))
+	var accent := UI.BRONZE
+	var tile := NpcUI.tile(accent)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
-	card.add_child(box)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 10)
-	box.add_child(head)
-	var name_label := UI.label(str(c.get("name", "")), 20, UI.GOLD)
-	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(name_label)
-	head.add_child(UI.label("Récompense : %d Cendres" % int(c.get("reward", 0)), 16, UI.BONE))
+	tile.add_child(box)
+	var name_label := UI.label(str(c.get("name", "")), 18, UI.GOLD)
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(name_label)
+	box.add_child(UI.label("Récompense : %d Cendres" % int(c.get("reward", 0)), 14, UI.BONE))
 	var progress_value := Contracts.progress(c, {})
-	box.add_child(UI.progress_bar(progress_value, int(c.get("target", 1)), UI.BRONZE))
-	box.add_child(UI.label(Contracts.describe_progress(c, progress_value), 14, UI.BONE_DIM))
+	var bar := UI.progress_bar(progress_value, int(c.get("target", 1)), accent)
+	box.add_child(bar)
+	box.add_child(UI.label(Contracts.describe_progress(c, progress_value), 13, UI.BONE_DIM))
 	if GameData.can_reject_contract():
-		var reject_btn := UI.button("Rejeter", Vector2(0, 32))
+		var reject_btn := NpcUI.button("Rejeter", Vector2(0, 28))
 		reject_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 		reject_btn.pressed.connect(func() -> void:
 			if GameData.reject_contract(index):
@@ -1587,7 +1729,29 @@ func _contract_card(c: Dictionary, index: int) -> Control:
 				_refresh_contracts_view()
 		)
 		box.add_child(reject_btn)
-	return card
+	# Hover.
+	var build_info := func() -> Dictionary:
+		return {"title": str(c.get("name", "")), "color": UI.BRONZE, "lines": ["Récompense : %d Cendres" % int(c.get("reward", 0)), Contracts.describe_progress(c, Contracts.progress(c, {}))]}
+	HoverCard.attach(tile, build_info)
+	return tile
+
+# ---------- provenance des ressources ----------
+
+## Retourne la provenance d'une ressource rare (pour les infos au survol).
+func _resource_provenance(res: Dictionary) -> String:
+	var map_id: String = str(res.get("map", ""))
+	if map_id == "":
+		return "Récupération d'objets"
+	var map_name: String = map_id
+	var boss_name: String = ""
+	for map_def in Maps.MAPS:
+		if str(map_def.get("id", "")) == map_id:
+			map_name = str(map_def.get("name", map_id))
+			boss_name = str(map_def.get("boss", {}).get("name", ""))
+			break
+	if bool(res.get("boss", false)):
+		return "Gardien : %s de %s" % [boss_name, map_name]
+	return "Carte : %s" % map_name
 
 
 # ---------- test automatique ----------
@@ -1784,6 +1948,22 @@ func _run_tavern_test() -> void:
 	await get_tree().create_timer(0.6).timeout
 	print("TAVERN forge_open=%s" % _forge_view.visible)
 	_save_screenshot("tavern_forge.png")
+	# Carte au survol d'une recette mythique.
+	var grid := _forge_content.get_child(1) as GridContainer
+	if grid and grid.get_child_count() > 0:
+		var tile := grid.get_child(0) as Control
+		get_viewport().warp_mouse(tile.get_global_rect().get_center())
+		tile.mouse_entered.emit()
+		await get_tree().create_timer(0.3).timeout
+		print("TAVERN hover_card=%s" % HoverCard.current.visible)
+		_save_screenshot("tavern_forge_carte.png")
+		tile.mouse_exited.emit()
+	_show(_relic_view)
+	await get_tree().create_timer(0.4).timeout
+	_save_screenshot("tavern_reliquaire_ecran.png")
+	_show(_contracts_view)
+	await get_tree().create_timer(0.4).timeout
+	_save_screenshot("tavern_contrats.png")
 	_show(_tavern_view)
 	_hub.hero.position = Vector3(6.8, 0, 4.6)
 	await get_tree().create_timer(0.6).timeout
