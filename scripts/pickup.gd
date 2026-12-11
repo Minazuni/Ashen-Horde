@@ -62,6 +62,12 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_physics_step(delta)
+	Prof.add(&"gemmes", prof_t)
+
+
+func _physics_step(delta: float) -> void:
 	_time += delta
 	_age += delta
 	_model.rotation.y += 1.8 * delta

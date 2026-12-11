@@ -129,6 +129,12 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	var prof_t := Prof.t()
+	_process_step(_delta)
+	Prof.add(&"hud", prof_t)
+
+
+func _process_step(_delta: float) -> void:
 	if visible and _title:
 		_rays.position = _title.get_global_rect().get_center() - _rays.size * 0.5 + Vector2(0, 150)
 

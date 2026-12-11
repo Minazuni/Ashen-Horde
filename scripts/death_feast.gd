@@ -73,6 +73,12 @@ func _gather() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_physics_step(delta)
+	Prof.add(&"dangers", prof_t)
+
+
+func _physics_step(delta: float) -> void:
 	if not is_instance_valid(_body):
 		return
 	var center := _body.global_position
@@ -126,6 +132,12 @@ func _face(e: Node3D, dir: Vector3, delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_process_step(delta)
+	Prof.add(&"dangers", prof_t)
+
+
+func _process_step(delta: float) -> void:
 	if not is_instance_valid(_rig) or not "yaw" in _rig:
 		return
 	_rig.yaw += ORBIT_SPEED * delta

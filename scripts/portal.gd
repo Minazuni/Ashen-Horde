@@ -91,6 +91,12 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_physics_step(delta)
+	Prof.add(&"dangers", prof_t)
+
+
+func _physics_step(delta: float) -> void:
 	_time += delta
 	_ring.rotation.y += 0.8 * delta
 	_ring.position.y = 1.9 + sin(_time * 1.5) * 0.08

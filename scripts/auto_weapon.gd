@@ -112,6 +112,12 @@ var _shot_count := 0
 
 
 func _physics_process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_physics_step(delta)
+	Prof.add(&"armes", prof_t)
+
+
+func _physics_step(delta: float) -> void:
 	_timer -= delta
 	_lich_bonus_replenish += delta
 	if _lich_bonus_replenish >= 1.0:

@@ -3,7 +3,8 @@ extends Node
 ## améliorations au maximum, rythme d'apparition au plus haut, horde au plafond)
 ## et affiche les performances toutes les 2 s, puis la moyenne.
 ##
-##   -- --late [--class=pyro] [--quality=3] [--bench-time=20]
+##   -- --late [--class=pyro] [--quality=3] [--bench-time=20] [--prof]
+##   --prof : profil détaillé par système (voir autoload/prof.gd), exporté à la fin.
 ##   Multijoueur (voir title.gd) : -- --mp-bench=4 (hôte, attend 3 invités)
 ##                                 -- --mp-bench-join (invité, souvent avec --headless)
 ##
@@ -89,6 +90,8 @@ func _run() -> void:
 		" (headless)" if headless else ""])
 	if spawner.get("pressure") != null:
 		print(spawner.pressure.debug_line())
+	if Prof.recording:
+		Prof.stop_recording()
 	if Net.active:
 		# Laisse aux autres le temps de finir leur mesure.
 		await get_tree().create_timer(3.0, true).timeout

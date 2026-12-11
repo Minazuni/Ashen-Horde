@@ -211,6 +211,12 @@ func apply_state(data: Array) -> void:
 
 
 func _process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_process_step(delta)
+	Prof.add(&"reseau", prof_t)
+
+
+func _process_step(delta: float) -> void:
 	global_position = global_position.lerp(_target_pos, clampf(18.0 * delta, 0.0, 1.0))
 	_model.rotation.y = lerp_angle(_model.rotation.y, _target_yaw, clampf(18.0 * delta, 0.0, 1.0))
 	_time += delta

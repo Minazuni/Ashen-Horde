@@ -48,6 +48,12 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_physics_step(delta)
+	Prof.add(&"projectiles", prof_t)
+
+
+func _physics_step(delta: float) -> void:
 	if homing > 0.0:
 		_steer(delta)
 	_move(delta)

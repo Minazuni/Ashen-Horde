@@ -381,6 +381,12 @@ func _apply_class(c: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_process_step(delta)
+	Prof.add(&"augments", prof_t)
+
+
+func _process_step(delta: float) -> void:
 	elapsed += delta
 	if Net.active:
 		# Multijoueur : pas de pause, le héros reste immobile et intouchable dans les menus.
@@ -388,11 +394,15 @@ func _process(delta: float) -> void:
 		_player.frozen = busy
 		if busy:
 			_player._invulnerable_time = maxf(_player._invulnerable_time, 0.3)
+	var prof_hud := Prof.t()
 	_hud.update_stats(_player.health, _player.max_health, elapsed, kills)
+	Prof.add(&"hud", prof_hud)
 	_tick_buffs(delta)
+	prof_hud = Prof.t()
 	_hud.update_dash(_player.dash_left, _player.dash_charges, _player.dash_progress)
 	_hud.update_skills([_skills.cooldowns[0], _skills.cooldowns[1], _equipment.cooldown],
 			[_skills.max_cooldown(0), _skills.max_cooldown(1), _equipment.max_cooldown()])
+	Prof.add(&"hud", prof_hud)
 	if nova_enabled and not _run_over:
 		_nova_timer -= delta
 		if _nova_timer <= 0.0:

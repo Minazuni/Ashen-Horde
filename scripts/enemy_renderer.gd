@@ -127,6 +127,12 @@ func set_rim_color(c: Color) -> void:
 
 
 func _process(_delta: float) -> void:
+	var prof_t := Prof.t()
+	_process_step(_delta)
+	Prof.add(&"rendu_ennemis", prof_t)
+
+
+func _process_step(_delta: float) -> void:
 	for b: Batch in _batches.values():
 		var n := b.members.size()
 		var mm := b.mmi.multimesh

@@ -44,6 +44,12 @@ func _apply_tint() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_physics_step(delta)
+	Prof.add(&"gemmes", prof_t)
+
+
+func _physics_step(delta: float) -> void:
 	_time += delta
 	_mesh.rotation.y += 2.5 * delta
 	_mesh.position.y = 0.4 + sin(_time * 3.0) * 0.1

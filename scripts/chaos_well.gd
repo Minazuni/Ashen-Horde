@@ -45,6 +45,12 @@ func _build_visual() -> MeshInstance3D:
 
 
 func _physics_process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_physics_step(delta)
+	Prof.add(&"dangers", prof_t)
+
+
+func _physics_step(delta: float) -> void:
 	_time_left -= delta
 	if _time_left <= 0.0:
 		queue_free()

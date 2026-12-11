@@ -86,6 +86,12 @@ func set_kind(kind: String) -> void:
 
 
 func _process(_delta: float) -> void:
+	var prof_t := Prof.t()
+	_process_step(_delta)
+	Prof.add(&"decor", prof_t)
+
+
+func _process_step(_delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return

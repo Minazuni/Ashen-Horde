@@ -20,6 +20,7 @@ GameData="*res://scripts/autoload/game_data.gd"
 Sound="*res://scripts/autoload/sound.gd"
 Net="*res://scripts/autoload/net.gd"
 Vat="*res://scripts/autoload/vat.gd"
+Prof="*res://scripts/autoload/prof.gd"
 PerfOverlay="*res://scripts/autoload/perf_overlay.gd"
 
 [display]

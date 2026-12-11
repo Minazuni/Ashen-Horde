@@ -148,6 +148,12 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_physics_step(delta)
+	Prof.add(&"ennemis", prof_t)
+
+
+func _physics_step(delta: float) -> void:
 	if puppet:
 		_puppet_physics(delta)
 		return
@@ -532,6 +538,12 @@ func _die() -> void:
 
 
 func _process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_process_step(delta)
+	Prof.add(&"ennemis_anim", prof_t)
+
+
+func _process_step(delta: float) -> void:
 	if _vat or creature != "":
 		_anim.advance(delta)
 		_flash_time -= delta

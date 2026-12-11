@@ -70,6 +70,12 @@ func _exit_tree() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_physics_step(delta)
+	Prof.add(&"reseau", prof_t)
+
+
+func _physics_step(delta: float) -> void:
 	if get_tree().paused and not _over:
 		return
 	_state_timer -= delta

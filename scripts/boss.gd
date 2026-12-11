@@ -71,6 +71,12 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_boss_physics_step(delta)
+	Prof.add(&"boss", prof_t)
+
+
+func _boss_physics_step(delta: float) -> void:
 	if puppet:
 		_puppet_physics(delta)
 		return

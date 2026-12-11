@@ -59,6 +59,12 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_physics_step(delta)
+	Prof.add(&"armes", prof_t)
+
+
+func _physics_step(delta: float) -> void:
 	_time += delta
 	_angle += spin_speed * delta
 	for i in _orbs.size():

@@ -205,6 +205,12 @@ func set_zone(hp: float, speed: float, rate: float, xp: float, damage: float) ->
 
 
 func _physics_process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_physics_step(delta)
+	Prof.add(&"spawner", prof_t)
+
+
+func _physics_step(delta: float) -> void:
 	if Net.is_client():
 		return  # l'hôte fait apparaître les ennemis
 	_rebuild_grid()

@@ -59,6 +59,12 @@ func max_cooldown() -> float:
 
 
 func _physics_process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_physics_step(delta)
+	Prof.add(&"competences", prof_t)
+
+
+func _physics_step(delta: float) -> void:
 	cooldown = maxf(cooldown - delta, 0.0)
 	if _player and not _player.is_dead and not _player.frozen and Input.is_action_just_pressed(ACTION):
 		use()

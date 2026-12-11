@@ -86,6 +86,12 @@ func _is_auth() -> bool:
 
 
 func _process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_process_step(delta)
+	Prof.add(&"dangers", prof_t)
+
+
+func _process_step(delta: float) -> void:
 	if event_active:
 		_tick_event(delta)
 		return

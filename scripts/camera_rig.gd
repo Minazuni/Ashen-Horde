@@ -41,6 +41,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_physics_step(delta)
+	Prof.add(&"camera", prof_t)
+
+
+func _physics_step(delta: float) -> void:
 	if not is_instance_valid(_target):
 		return
 	var goal := _target.global_position + Vector3.UP * height_offset

@@ -69,6 +69,12 @@ func hp_mult() -> float:
 
 
 func _process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_process_step(delta)
+	Prof.add(&"dangers", prof_t)
+
+
+func _process_step(delta: float) -> void:
 	match state:
 		WAITING:
 			if Net.is_client():

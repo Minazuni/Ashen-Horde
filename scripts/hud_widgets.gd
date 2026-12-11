@@ -91,6 +91,12 @@ class Orb extends Control:
 		return 0.0 if v <= 0.0 else lerpf(0.12, 0.97, v)
 
 	func _process(delta: float) -> void:
+		var prof_t := Prof.t()
+		_process_step(delta)
+		Prof.add(&"hud", prof_t)
+
+
+	func _process_step(delta: float) -> void:
 		var busy := false
 		if _trail > _fill:
 			# Courte pause puis descente : on voit ce qu'on vient de perdre.
@@ -190,6 +196,12 @@ class Slot extends Control:
 			queue_redraw()
 
 	func _process(delta: float) -> void:
+		var prof_t := Prof.t()
+		_process_step(delta)
+		Prof.add(&"hud", prof_t)
+
+
+	func _process_step(delta: float) -> void:
 		_flash = maxf(_flash - delta * 2.5, 0.0)
 		queue_redraw()
 		if _flash <= 0.0:

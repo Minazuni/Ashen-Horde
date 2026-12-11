@@ -182,6 +182,12 @@ func max_cooldown(i: int) -> float:
 
 
 func _physics_process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_physics_step(delta)
+	Prof.add(&"competences", prof_t)
+
+
+func _physics_step(delta: float) -> void:
 	for i in cooldowns.size():
 		cooldowns[i] = maxf(cooldowns[i] - delta * tick_mult, 0.0)
 	if _haste_remaining > 0.0:

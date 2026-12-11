@@ -86,6 +86,12 @@ func pool_count() -> int:
 
 
 func _process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_process_step(delta)
+	Prof.add(&"dangers", prof_t)
+
+
+func _process_step(delta: float) -> void:
 	_time_accum += delta
 	if _time_accum >= TICK_INTERVAL:
 		_time_accum -= TICK_INTERVAL

@@ -239,6 +239,12 @@ func _remove(i: int) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_physics_step(delta)
+	Prof.add(&"projectiles", prof_t)
+
+
+func _physics_step(delta: float) -> void:
 	if _pos.is_empty():
 		for look in _look_list:
 			if look.count > 0:

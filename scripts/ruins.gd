@@ -165,6 +165,12 @@ func _build() -> void:
 
 
 func _process(delta: float) -> void:
+	var prof_t := Prof.t()
+	_process_step(delta)
+	Prof.add(&"decor", prof_t)
+
+
+func _process_step(delta: float) -> void:
 	_time += delta
 	# Flammes vacillantes.
 	for i in _lights.size():
