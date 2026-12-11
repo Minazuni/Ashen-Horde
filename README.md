@@ -1,5 +1,23 @@
 # Ashen Horde
 
+## Versions partagées
+
+| Branche | Contenu |
+| --- | --- |
+| `main` | Fonctionnalités communes validées, avec l'interface actuelle. |
+| `codex/style-ancien` | Variante qui conserve l'ancien habillage, avec les fonctionnalités communes. |
+| `codex/style-cathedrale-cendres` | Variante d'interface « Cathédrale de cendres » : charbon, bronze vieilli et bordeaux. |
+
+`Lancer le jeu.cmd` met à jour la branche courante parmi ces trois versions, puis
+affiche son nom et son commit avant le lancement. Les nouvelles fonctionnalités
+communes sont intégrées à `main`, puis reportées sur les deux variantes ; les
+changements d'habillage restent dans la branche du style concerné.
+
+Le **Livre du survivant** est accessible depuis l'accueil, le pupitre de la Taverne
+et le menu pause. Il explique les commandes et la progression en onze chapitres.
+Dans la Taverne, la caméra tourne directement à la souris et recule progressivement
+quand le héros sort dans la cour ; la molette permet toujours d'ajuster le zoom.
+
 Survivor roguelite original en 3D, fait avec **Godot 4.7**.
 Tu survis à des vagues d'ennemis de plus en plus nombreuses ; ton arme tire toute seule.
 Les morts-vivants lâchent des âmes (l'XP) : à chaque niveau, tu choisis une amélioration parmi 3.
