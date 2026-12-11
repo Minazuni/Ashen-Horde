@@ -124,6 +124,20 @@ const LAYOUTS := {
 		"kit": [["post_lantern", -2.6, 1.6, 0, 1.0], ["post_lantern", 2.6, 1.6, 0, 1.0],
 				["tree_dead_medium", 5.5, 11, 40, 1.0], ["gravestone", 9.5, 11.5, -30, 1.0],
 				["fence_pillar_broken", 7.4, 6.0, 0, 1.0], ["skull", 5.0, 9.6, 0, 0.5]],
+		# Échoppes de la Taverne jouable (tavern_hub.gd) : [id, x, z, rayon, invite, écran].
+		"spawn": Vector3(0, 0, -4.5),
+		"stations": [
+			["tavernier", 1.6, -8.6, 2.0, "Le tavernier : contrats", "contracts"],
+			["tableau", 5.6, -9.8, 1.6, "Tableau des défis", "challenges"],
+			["codex", 6.3, -7.6, 1.6, "Codex des bénédictions", "codex"],
+			["compagnons", -5.6, -3.6, 2.2, "Table des compagnons : multijoueur", "multiplayer"],
+			["heros_g", -6.0, -2.6, 2.4, "Choisir son héros", "class"],
+			["heros_d", 5.3, -2.6, 2.0, "Choisir son héros et s'équiper", "class"],
+			["forge", -5.0, 6.6, 2.0, "Le forgeron : forge", "forge"],
+			["reliquaire", 7.0, 4.6, 2.0, "La gardienne : Reliquaire", "relic"],
+			["braises", -2.8, 9.4, 1.6, "Brasero des Braises : difficulté", "braises"],
+			["portail", 0.0, 11.4, 1.8, "Portail des Cendres : partir", "class"],
+		],
 		"zones": [
 			["Comptoir · Contrats · Défis", -4.2, -12, 7, -8.6, C_BAR],
 			["Cheminée · Table des compagnons\n(multijoueur)", -9, -8.4, -3.6, -3.6, C_MULTI],

@@ -10,6 +10,7 @@ const Braises := preload("res://scripts/braises.gd")
 const Gear := preload("res://scripts/gear.gd")
 const Mythics := preload("res://scripts/mythics.gd")
 const Mastery := preload("res://scripts/mastery.gd")
+const TavernHub := preload("res://scripts/tavern_hub.gd")
 var _settings: Control
 const GAME_SCENE := "res://scenes/main.tscn"
 const CharacterModel := preload("res://scripts/character_model.gd")
@@ -49,6 +50,11 @@ var _locked_class := ""
 var _pins := {}
 var _class_hint: Label
 var _tavern_balance: Label
+var _tavern_prompt: Label
+## Taverne 3D (créée à la première visite) ; vraie tant qu'on y est, écrans d'échoppe compris.
+var _hub: Node3D
+var _in_tavern := false
+var _hub_class := ""
 var _tavern_total: Label
 var _relic_view: Control
 var _relic_scroll: ScrollContainer
@@ -96,6 +102,8 @@ func _ready() -> void:
 	_update_knight_look(GameData.selected_class)
 	if "--smoke-test" in OS.get_cmdline_user_args():
 		_run_smoke_test()
+	if "--tavern-test" in OS.get_cmdline_user_args():
+		_run_tavern_test()
 	if "--mp-host" in OS.get_cmdline_user_args():
 		_mp_test_lobby(true)
 	elif "--mp-join" in OS.get_cmdline_user_args():
@@ -129,11 +137,25 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and not _main_view.visible:
+	if event.is_action_pressed("ui_cancel") and _tavern_view.visible:
+		_leave_tavern()
+	elif event.is_action_pressed("ui_cancel") and not _main_view.visible:
 		_show(_mp_view if Net.active and _class_view.visible else _main_view)
 
 
 func _show(view: Control) -> void:
+	# Dans la Taverne, « retour au menu » ramène dans la salle ; on n'en sort que par Échap.
+	if _in_tavern and view == _main_view:
+		view = _tavern_view
+	if view == _tavern_view and not _in_tavern:
+		_enter_tavern()
+	if _hub:
+		_hub.set_active(_in_tavern)
+		_hub.set_process(view == _tavern_view)
+		_hub.set_process_unhandled_input(view == _tavern_view)
+		if view == _tavern_view and _hub_class != GameData.selected_class:
+			_hub_class = GameData.selected_class
+			_hub.set_class(GameData.get_class_data(_hub_class))
 	for v in [_main_view, _class_view, _challenge_view, _codex_view, _tavern_view, _relic_view, _mp_view, _braises_view, _contracts_view, _gear_picker_view, _forge_view]:
 		v.visible = v == view
 	if view == _class_view:
@@ -817,85 +839,73 @@ func _build_challenge_view() -> Control:
 
 # ---------- taverne ----------
 
-## La Taverne : dépenser les Cendres. Les trois échoppes seront actives plus tard.
+## La Taverne en 3D (scripts/tavern_hub.gd) : le héros s'y promène et ouvre les
+## échoppes ([E]). Cette vue n'est que le bandeau posé sur la scène : solde de
+## Cendres, invite de l'échoppe proche et rappel des touches.
 func _build_tavern_view() -> Control:
 	var root := _full_rect()
-	var center := CenterContainer.new()
-	root.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var top := VBoxContainer.new()
+	top.position = Vector2(28, 22)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(top)
+	top.add_child(UI.label("LA TAVERNE", 30, UI.GOLD))
+	_tavern_balance = UI.label("", 24, UI.GOLD)
+	top.add_child(_tavern_balance)
+	_tavern_total = UI.label("", 14, UI.BONE_DIM)
+	top.add_child(_tavern_total)
 
-	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UI.panel_style(0.9))
-	center.add_child(panel)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 14)
-	panel.add_child(box)
-
-	var title := UI.label("LA TAVERNE", 32, UI.GOLD)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-
-	_tavern_balance = UI.label("", 28, UI.GOLD)
-	_tavern_balance.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_tavern_balance)
-
-	_tavern_total = UI.label("", 16, UI.BONE_DIM)
-	_tavern_total.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_tavern_total)
-
-	var intro := UI.label("Chaque partie rapporte des Cendres, même une mort précoce. Dépense-les ici.", 15, UI.BONE_DIM)
-	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intro.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(intro)
-
-	var cards_box := VBoxContainer.new()
-	cards_box.add_theme_constant_override("separation", 10)
-	box.add_child(cards_box)
-
-	var card_data := [
-		{"name": "Reliquary", "title": "Reliquaire des bénédictions", "desc": "Renforcer tes bénédictions préférées"},
-		{"name": "Contracts", "title": "Tableau des contrats", "desc": "Trois quêtes tournantes"},
-		{"name": "Forge", "title": "Forge", "desc": "Objets et affixes"},
-	]
-	for data in card_data:
-		var card := PanelContainer.new()
-		card.name = data.name
-		card.add_theme_stylebox_override("panel", UI.box_style(Color(0.06, 0.055, 0.05, 0.8), Color(0.2, 0.19, 0.18)))
-		if data.name == "Reliquary":
-			card.mouse_filter = Control.MOUSE_FILTER_STOP
-			card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-			_pick_on_click(card, func(): _show(_relic_view))
-		elif data.name == "Contracts":
-			card.mouse_filter = Control.MOUSE_FILTER_STOP
-			card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-			_pick_on_click(card, func(): _show(_contracts_view))
-		elif data.name == "Forge":
-			card.mouse_filter = Control.MOUSE_FILTER_STOP
-			card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-			_pick_on_click(card, func(): _show(_forge_view))
-		else:
-			card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var card_box := VBoxContainer.new()
-		card_box.add_theme_constant_override("separation", 4)
-		card.add_child(card_box)
-		var card_title := UI.label(data.title, 20, UI.BONE_DIM)
-		card_box.add_child(card_title)
-		var card_desc := UI.label(data.desc, 14, UI.BONE_DIM)
-		card_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		card_box.add_child(card_desc)
-		if data.name != "Reliquary" and data.name != "Contracts" and data.name != "Forge":
-			var soon := UI.label("Bientôt", 12, UI.LOCKED)
-			soon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			card_box.add_child(soon)
-		cards_box.add_child(card)
-
-	var back := UI.button("Retour", Vector2(200, 44))
-	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	back.pressed.connect(func(): _show(_main_view))
-	box.add_child(back)
-
-	_refresh_tavern()
+	var bottom := VBoxContainer.new()
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bottom)
+	bottom.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	bottom.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bottom.offset_bottom = -28
+	bottom.alignment = BoxContainer.ALIGNMENT_END
+	_tavern_prompt = UI.label("", 26, UI.GOLD)
+	_tavern_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bottom.add_child(_tavern_prompt)
+	var keys := UI.label("ZQSD / flèches : se déplacer   ·   E ou Entrée : parler, utiliser   ·   Échap : menu", 14, UI.BONE_DIM)
+	keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bottom.add_child(keys)
 	return root
+
+
+## Écran ouvert par chaque échoppe de la Taverne 3D.
+func _open_station(view: String) -> void:
+	var views := {"contracts": _contracts_view, "challenges": _challenge_view, "codex": _codex_view,
+			"multiplayer": _mp_view, "class": _class_view, "forge": _forge_view,
+			"relic": _relic_view, "braises": _braises_view}
+	if views.has(view):
+		Sound.play("click")
+		_show(views[view])
+
+
+## Entre dans la Taverne : la scène 3D remplace le décor du menu d'accueil.
+func _enter_tavern() -> void:
+	if _hub == null:
+		_hub = TavernHub.new()
+		_hub.name = "TavernHub"
+		add_child(_hub)
+		_hub.station_used.connect(_open_station)
+		_hub.prompt_changed.connect(func(label: String) -> void:
+			_tavern_prompt.text = "" if label == "" else "[E]  " + label)
+	_in_tavern = true
+	for n in [$Arena, _knight, _horde]:
+		if n:
+			n.visible = false
+
+
+## Quitte la Taverne pour le menu d'accueil.
+func _leave_tavern() -> void:
+	_in_tavern = false
+	if _hub:
+		_hub.set_active(false)
+	for n in [$Arena, _knight, _horde]:
+		if n:
+			n.visible = true
+	_camera.make_current()
+	_show(_main_view)
 
 
 ## Met à jour le solde affiché (appelé à chaque ouverture de la Taverne).
@@ -1732,6 +1742,47 @@ func _run_smoke_test() -> void:
 	await get_tree().create_timer(0.3).timeout
 	_save_screenshot("smoke_multi.png")
 	_start_game("knight")
+
+
+## Test de la Taverne 3D : entrer, marcher, ouvrir la forge et le Reliquaire, ressortir.
+## Captures user://tavern_*.png ; lignes « TAVERN ... » dans la console.
+func _run_tavern_test() -> void:
+	await get_tree().create_timer(0.5).timeout
+	_show(_tavern_view)
+	await get_tree().create_timer(1.0).timeout
+	_save_screenshot("tavern_entree.png")
+	var start: Vector3 = _hub.hero.position
+	Input.action_press("move_forward")
+	await get_tree().create_timer(1.2).timeout
+	Input.action_release("move_forward")
+	print("TAVERN walk %s -> %s" % [start, _hub.hero.position])
+	# Vers la cour : traverser la porte puis rejoindre le forgeron.
+	_hub.hero.position = Vector3(-4.6, 0, 6.6)
+	await get_tree().create_timer(0.6).timeout
+	print("TAVERN prompt '%s'" % _tavern_prompt.text)
+	_save_screenshot("tavern_forgeron.png")
+	var e := InputEventKey.new()
+	e.physical_keycode = KEY_E
+	e.pressed = true
+	Input.parse_input_event(e)
+	await get_tree().create_timer(0.6).timeout
+	print("TAVERN forge_open=%s" % _forge_view.visible)
+	_save_screenshot("tavern_forge.png")
+	_show(_tavern_view)
+	_hub.hero.position = Vector3(6.8, 0, 4.6)
+	await get_tree().create_timer(0.6).timeout
+	print("TAVERN prompt '%s'" % _tavern_prompt.text)
+	_save_screenshot("tavern_reliquaire.png")
+	# Un mur ne se traverse pas : pousser vers le nord depuis le comptoir.
+	_hub.hero.position = Vector3(-6.0, 0, -9.0)
+	Input.action_press("move_forward")
+	await get_tree().create_timer(1.5).timeout
+	Input.action_release("move_forward")
+	print("TAVERN wall_stop z=%.2f (mur nord en -12)" % _hub.hero.position.z)
+	_leave_tavern()
+	await get_tree().create_timer(0.4).timeout
+	print("TAVERN left main=%s" % _main_view.visible)
+	get_tree().quit()
 
 
 func _save_screenshot(file_name: String) -> void:
