@@ -45,6 +45,9 @@ var _scythes: Array = []
 var camera_yaw := 0.0
 ## Bonus temporaire de vitesse (bottes).
 var speed_multiplier := 1.0
+## Légendaires : drapeaux posés par scripts/legendaries.gd.
+var hanged_boots := false
+var soul_lantern := false
 ## Bonus des compétences (distincts des objets ramassés, qui ont leurs propres valeurs).
 var skill_speed_mult := 1.0
 ## Part des dégâts réellement subis (Peau de fer : 0,3).
@@ -74,6 +77,8 @@ var dash_progress := 0.0
 var ember_color := Color(1.0, 0.55, 0.2)
 
 var _dash_time := 0.0
+## Distance parcourue depuis la dernière flaque (Bottes du pendu).
+var _dash_travelled := 0.0
 var _dash_dir := Vector3.ZERO
 var _invulnerable_time := 0.0
 var _ghost_timer := 0.0
@@ -84,6 +89,7 @@ var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 const HERO_MODEL := "res://assets/models/kaykit/adventurers/%s.glb"
 ## Les modèles KayKit mesurent ~2,4 m : ramenés à ~1,9 m.
 const MODEL_SCALE := 0.78
+const GroundFire := preload("res://scripts/ground_fire.gd")
 
 @onready var _visual: Node3D = $Visual
 @onready var _model: Node3D = $Visual/Model
@@ -331,11 +337,17 @@ func _update_dash(delta: float, direction: Vector3) -> void:
 		_dash_hits.clear()
 		if faux_rank >= 0:
 			_spawn_scythe()
+		_dash_travelled = 0.0
 
 	if _dash_time > 0.0:
 		_dash_time -= delta
 		var speed := dash_distance / dash_duration
 		velocity = Vector3(_dash_dir.x * speed, 0.0, _dash_dir.z * speed)
+		_dash_travelled += speed * delta
+		if hanged_boots:
+			while _dash_travelled >= 1.2:
+				_dash_travelled -= 1.2
+				GroundFire.get_for(get_tree().current_scene).add(global_position, 1.3, 2.0, 0.5 * $AutoWeapon.damage, "fire")
 		_ghost_timer -= delta
 		if _ghost_timer <= 0.0:
 			_ghost_timer = dash_duration / 4.0

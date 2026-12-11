@@ -18,6 +18,8 @@ const EnemyRenderer := preload("res://scripts/enemy_renderer.gd")
 const Braises := preload("res://scripts/braises.gd")
 const Gear := preload("res://scripts/gear.gd")
 const Elements := preload("res://scripts/elements.gd")
+const Legendaries := preload("res://scripts/legendaries.gd")
+const GroundFire := preload("res://scripts/ground_fire.gd")
 const BUFF_DURATION := 8.0
 const HEART_HEAL := 30.0
 const BOMB_RADIUS := 8.0
@@ -100,14 +102,27 @@ func _ready() -> void:
 	_player.add_child(_equipment)
 	_equipment.used.connect(func() -> void: _item_used = true)
 	GameData.begin_run()
+	Legendaries.reset()
 	# Tests : --class=<id> force la classe (ex. --late --class=pyro).
 	var forced := Bench.arg_value("class", "")
 	if forced != "":
 		GameData.selected_class = forced
+	# Légendaires de test : --legendary=<id> (répétable).
+	var legendary_ids: Array[String] = []
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--legendary="):
+			legendary_ids.append(arg.substr(11))
+	for lid in legendary_ids:
+		for entry in Legendaries.LIST:
+			if entry.id == lid and str(entry.cls) != "":
+				GameData.selected_class = entry.cls
+				break
 	_apply_class(GameData.get_class_data(GameData.selected_class))
 	Elements.damage_bonus = {}
 	Elements.pen = {}
 	_apply_gear()
+	for lid in legendary_ids:
+		Legendaries.apply(lid, self)
 	EnemyScript.reset_resist_seen()
 	# Effets de fusion portés par des variables statiques : remis à zéro à chaque partie.
 	EnemyScript.guillotine_rank = -1
@@ -923,6 +938,26 @@ func _smoke_test_zones() -> void:
 	GameData.data["gear_equipped"] = saved_equipped
 	GameData.data["gear_next_uid"] = saved_next_uid
 
+	# Légendaires : anneau du parjure, lanterne des âmes et flaque de feu.
+	var legendary_ok := true
+	var hp_max_before: float = _player.max_health
+	Legendaries.apply("perjury_ring", self)
+	legendary_ok = legendary_ok and _player.max_health < hp_max_before * 0.999
+	_player.health = _player.max_health * 0.5
+	var hp_before_heal: float = _player.health
+	Legendaries.apply("soul_lantern", self)
+	_player.health_regen = 0.0
+	var lantern_gem: Node3D = preload("res://scenes/xp_gem.tscn").instantiate()
+	lantern_gem.position = _player.global_position
+	add_child(lantern_gem)
+	await get_tree().create_timer(0.6).timeout
+	legendary_ok = legendary_ok and _player.health > hp_before_heal
+	var enemy_for_pool = _spawner.spawn_at(_player.global_position + Vector3.FORWARD * 3.0)
+	if is_instance_valid(enemy_for_pool):
+		GroundFire.get_for(self).add(enemy_for_pool.global_position, 1.0, 1.0, 1.0, "fire", false)
+		var ground_fire = get_node_or_null("GroundFire")
+		legendary_ok = legendary_ok and ground_fire != null and ground_fire.pool_count() > 0
+	print("SMOKE legendary ok=%s (pv_max %.0f->%.0f, pv %.1f->%.1f, flaques %s)" % [legendary_ok, hp_max_before, _player.max_health, hp_before_heal, _player.health, get_node_or_null("GroundFire") != null])
 	# Charge maximale : rythme d'apparition au plus haut pendant 8 s.
 	_player._invulnerable_time = 999.0
 	_spawner.elapsed = 900.0

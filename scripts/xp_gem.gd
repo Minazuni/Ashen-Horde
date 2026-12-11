@@ -58,6 +58,8 @@ func _physics_process(delta: float) -> void:
 		global_position = global_position.move_toward(target, magnet_speed * delta)
 		if global_position.distance_to(target) < 0.6:
 			_player.add_xp(value)
+			if _player.get("soul_lantern"):
+				_player.heal(0.2)
 			Sound.play("gem")
 			queue_free()
 

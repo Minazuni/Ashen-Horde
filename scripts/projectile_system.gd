@@ -14,6 +14,7 @@ extends Node3D
 
 const Terrain := preload("res://scripts/terrain.gd")
 const Elements := preload("res://scripts/elements.gd")
+const GroundFire := preload("res://scripts/ground_fire.gd")
 const CELL := 2.0
 ## Rayon du projectile (l'ancienne sphère de collision).
 const RADIUS := 0.3
@@ -52,6 +53,8 @@ var _look := PackedInt32Array()
 var _cosmetic := PackedByteArray()
 ## Coup critique du projectile (Guillotine).
 var _crit := PackedByteArray()
+## Légendaire Cœur de magma : crée une flaque à la fin (au plus une par projectile).
+var _magma := PackedByteArray()
 ## Fusion Tempête d'acier : rang (-1 = inactive).
 static var steel_storm_rank := -1
 ## Ennemis déjà touchés (projectiles perforants seulement), et cible du guidage.
@@ -148,7 +151,7 @@ func _orient(look_i: int, dir: Vector3, angle: float) -> Basis:
 ## Lance un projectile. `cosmetic` : tir d'un allié rejoué pour l'image (aucun dégât).
 func spawn(origin: Vector3, direction: Vector3, look: int, speed: float, damage: float,
 		pierce: int, knockback: float, homing := 0.0, spin := 0.0, cosmetic := false,
-		lifetime := 2.0, is_crit := false, element := "") -> void:
+		lifetime := 2.0, is_crit := false, element := "", magma := false) -> void:
 	_pos.append(origin)
 	_dir.append(direction.normalized())
 	_speed.append(speed)
@@ -165,6 +168,7 @@ func spawn(origin: Vector3, direction: Vector3, look: int, speed: float, damage:
 	_look.append(look)
 	_cosmetic.append(1 if cosmetic else 0)
 	_crit.append(1 if is_crit else 0)
+	_magma.append(1 if magma else 0)
 	_elem.append(Elements.element_code(element))
 	_hits.append(null)
 	_targets.append(null)
@@ -189,6 +193,7 @@ func _remove(i: int) -> void:
 		_look[i] = _look[last]
 		_cosmetic[i] = _cosmetic[last]
 		_crit[i] = _crit[last]
+		_magma[i] = _magma[last]
 		_elem[i] = _elem[last]
 		_hits[i] = _hits[last]
 		_targets[i] = _targets[last]
@@ -209,6 +214,7 @@ func _remove(i: int) -> void:
 	_look.resize(last)
 	_cosmetic.resize(last)
 	_crit.resize(last)
+	_magma.resize(last)
 	_elem.resize(last)
 	_hits.resize(last)
 	_targets.resize(last)
@@ -273,6 +279,7 @@ static func _cell_key(cx: int, cz: int) -> int:
 func _step(i: int, delta: float) -> bool:
 	_life[i] -= delta
 	if _life[i] <= 0.0:
+		_maybe_spawn_magma(i)
 		return true
 	if _homing[i] > 0.0:
 		_steer(i, delta)
@@ -324,6 +331,7 @@ func _collide(i: int, pos: Vector3) -> bool:
 		if _cosmetic[i] == 0:
 			e.take_damage(_damage[i], _dir[i] * _knock[i], Elements.element_from_code(int(_elem[i])), _crit[i] == 1)
 		if _pierce[i] <= 0:
+			_maybe_spawn_magma(i)
 			return true
 		_pierce[i] -= 1
 		if hits == null:
@@ -382,6 +390,15 @@ func _steer(i: int, delta: float) -> void:
 		return
 	var want: Vector3 = (target.global_position + Vector3.UP * 0.7 - _pos[i]).normalized()
 	_dir[i] = _dir[i].slerp(want, clampf(_homing[i] * delta, 0.0, 1.0)).normalized()
+
+
+## Cœur de magma : crée une flaque de feu à la position finale du projectile.
+func _maybe_spawn_magma(i: int) -> void:
+	if _magma[i] == 0:
+		return
+	_magma[i] = 0  # une seule flaque par projectile
+	var pos := _pos[i]
+	GroundFire.get_for(get_tree().current_scene).add(pos, 1.6, 2.0, _damage[i] * 0.25, "fire")
 
 
 ## Remplit les tampons d'instances de chaque apparence : un tableau de flottants par

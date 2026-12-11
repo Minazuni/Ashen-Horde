@@ -10,6 +10,7 @@ const RemotePlayer := preload("res://scripts/remote_player.gd")
 const Explosion := preload("res://scripts/explosion.gd")
 const Hazards := preload("res://scripts/hazards.gd")
 const Elements := preload("res://scripts/elements.gd")
+const GroundFire := preload("res://scripts/ground_fire.gd")
 const STATE_INTERVAL := 1.0 / 20.0
 const SNAPSHOT_INTERVAL := 1.0 / 15.0
 
@@ -152,6 +153,11 @@ func on_fx(id: int, kind: String, args: Array) -> void:
 			fx.soft = args.size() > 5 and bool(args[5])
 			fx.position = args[0]
 			main.add_child(fx)
+		"fire_pool":
+			var pool_pos: Vector3 = args[0]
+			var pool_radius: float = args[1]
+			var pool_duration: float = args[2]
+			GroundFire.get_for(main).add(pool_pos, pool_radius, pool_duration, 0.0, "fire", true)
 
 
 # ---------- ennemis : hôte ----------

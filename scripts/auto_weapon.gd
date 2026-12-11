@@ -66,6 +66,13 @@ var muzzle: Node3D
 ## dans la direction de la caméra (avec une petite aide à la visée). Faux : l'arme
 ## attaque seule l'ennemi le plus proche (option de l'écran titre, tests automatiques).
 var manual := false
+## Légendaires : drapeaux posés par scripts/legendaries.gd.
+var ember_blade := false
+var magma_heart := false
+var boomerang := false
+var twin_blades := false
+var thirst := false
+var phylactery := false
 var _queued := false
 
 var _timer := 0.0
@@ -159,7 +166,7 @@ func _spawn_projectile(origin: Vector3, direction: Vector3, cosmetic: bool) -> v
 		dmg, pierce, cfg.get("knockback", BASE_KNOCKBACK) * knockback_mult,
 		cfg.get("homing", 0.0), cfg.get("spin", 0.0), cosmetic,
 		minf(BASE_LIFETIME, (attack_range + 4.0) / cfg.speed) if cosmetic else BASE_LIFETIME,
-		is_crit, element)
+		is_crit, element, magma_heart and not cosmetic)
 
 
 ## Apparence des projectiles de cette arme (modèle 3D ou braise), créée une fois.
