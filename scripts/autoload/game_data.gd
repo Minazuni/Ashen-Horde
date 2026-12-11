@@ -18,6 +18,7 @@ const ASH_FIRST_BOSS := 80         # À la place de 40 la première fois qu'on v
 const ASH_PER_MINUTE := 6          # Par minute entière survécue.
 
 const Equipment := preload("res://scripts/equipment.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
 
 ## Classes jouables. `challenge` : id du défi qui la débloque ("" = dès le départ).
 const CLASSES := [
@@ -112,6 +113,41 @@ const CHALLENGES := [
 	{"id": "combo_120", "name": "Moisson rouge", "desc": "Enchaîner un combo de 120", "kind": "combo", "target": 120, "item": "chains"},
 ]
 
+## Reliquaire : méta-progression payée en Cendres à la Taverne.
+const RELIC_AFFINITY_COST := [60, 120, 200]       # rang 1, 2, 3 d'affinité d'un augment.
+const RELIC_MAX_COST := 400                       # rang maximum +1 d'un augment, un seul achat par augment.
+const RELIC_DIAMOND_COST := 300                   # débloquer un diamant verrouillé.
+const RELIC_REROLL_COST := [250, 600]             # relances de départ +1, +2.
+const RELIC_BANISH_COST := [200, 400, 700]        # charges de Bannir 1, 2, 3.
+const RELIC_RARITY_COST := [300, 600, 1000]      # penchant de rareté rangs 1 à 3.
+
+## Diamants de départ (débloqués d'office).
+const DIAMOND_START := ["d_crown", "d_nova", "d_vampire", "d_shadow", "d_fury", "d_phoenix"]
+## Gardiens qui débloquent gratuitement un diamant la première fois.
+const DIAMOND_BOSS := {
+	"d_reaper": "Le Fossoyeur",
+	"d_storm": "La Reine-Liche",
+	"d_titan": "Le Roi-Charnier",
+	"d_hourglass": "L'Innommé",
+	"d_ritual": "Le Bourreau",
+	"d_twin": "La Noyée",
+}
+## Noms des diamants pour l'écran de mort.
+const DIAMOND_NAMES := {
+	"d_crown": "Couronne de flammes",
+	"d_nova": "Nova d'âmes",
+	"d_vampire": "Soif de sang",
+	"d_shadow": "Pas de l'ombre",
+	"d_fury": "Furie du damné",
+	"d_phoenix": "Cendres du phénix",
+	"d_reaper": "Faux du moissonneur",
+	"d_storm": "Orage maudit",
+	"d_titan": "Colosse d'os",
+	"d_hourglass": "Sablier brisé",
+	"d_ritual": "Tempête rituelle",
+	"d_twin": "Double incantation",
+}
+
 var data := {"save_version": SAVE_VERSION, "completed": [], "total_kills": 0, "best_time": 0.0, "best_level": 1, "best_zone": 1,
 	"best_combo": 0, "total_bosses": 0, "runs": 0, "graphics": 3,
 	"equipment": "flask", "skill_choice": {}, "music_volume": 0.7, "sfx_volume": 0.8,
@@ -123,6 +159,44 @@ var last_ash_gain := {}
 const Maps := preload("res://scripts/maps.gd")
 ## Ordre des cartes de la partie en cours (indices de Maps.MAPS), tiré au sort.
 var map_order: Array = []
+
+
+## Reliquaire : renvoie la progression complète avec toutes les sous-clés, en
+## convertissant en int les nombres lus depuis le JSON (qui sont des float).
+func relic() -> Dictionary:
+	var r: Dictionary = data.get("relic", {})
+	if not r is Dictionary:
+		r = {}
+	var defaults := {"affinity": {}, "max_bonus": [], "diamonds": [], "rerolls": 0, "banish": 0, "rarity": 0}
+	for key in defaults:
+		if not r.has(key):
+			r[key] = defaults[key]
+	r["rerolls"] = int(r["rerolls"])
+	r["banish"] = int(r["banish"])
+	r["rarity"] = int(r["rarity"])
+	if not r["affinity"] is Dictionary:
+		r["affinity"] = {}
+	for id in r["affinity"].keys():
+		r["affinity"][id] = int(r["affinity"][id])
+	if not r["max_bonus"] is Array:
+		r["max_bonus"] = []
+	r["max_bonus"] = r["max_bonus"].filter(func(x): return x is String)
+	if not r["diamonds"] is Array:
+		r["diamonds"] = []
+	r["diamonds"] = r["diamonds"].filter(func(x): return x is String)
+	return r
+
+
+func is_diamond_unlocked(id: String) -> bool:
+	if id in DIAMOND_START:
+		return true
+	var r := relic()
+	if id in r["diamonds"]:
+		return true
+	var boss_name: String = DIAMOND_BOSS.get(id, "")
+	if boss_name != "" and boss_name in data.get("bosses_seen", []):
+		return true
+	return false
 
 
 ## Nouvelle partie : nouvel ordre des cartes (tiré au premier besoin).
@@ -341,11 +415,20 @@ func end_run(run: Dictionary) -> Array:
 	var gain := ash_gain(run)
 	data.ashes += gain.total
 	data.ashes_total += gain.total
+	last_ash_gain = gain
+
+	# Gardiens vaincus pour la première fois : déblocage éventuel de diamants.
+	var new_diamonds: Array = []
 	if run.has("boss_names"):
 		for boss_name in run["boss_names"]:
 			if boss_name is String and not data.bosses_seen.has(boss_name):
+				# Vérifie si ce gardien débloque un diamant (avant de le marquer comme vu).
+				for diamond_id in DIAMOND_BOSS:
+					if DIAMOND_BOSS[diamond_id] == boss_name and not is_diamond_unlocked(diamond_id):
+						new_diamonds.append(DIAMOND_NAMES.get(diamond_id, diamond_id))
 				data.bosses_seen.append(boss_name)
-	last_ash_gain = gain
+	if not new_diamonds.is_empty():
+		last_ash_gain["diamonds"] = new_diamonds
 
 	data.runs += 1
 	data.total_kills += int(run.get("kills", 0))
@@ -433,3 +516,141 @@ func _migrate_old_save() -> void:
 	var old := user_dir.trim_suffix("/").get_base_dir().path_join("Essaim").path_join("save.json")
 	if FileAccess.file_exists(old):
 		DirAccess.copy_absolute(old, ProjectSettings.globalize_path(SAVE_PATH))
+
+
+# ---------- Reliquaire : achats ----------
+
+## Renvoie le coût de l'affinité d'un augment, ou -1 si plus rien à acheter.
+func affinity_cost(id: String) -> int:
+	var u := Upgrades.base_def(id)
+	if u.is_empty() or u.kind == "int":
+		return -1
+	var rank := int(relic()["affinity"].get(id, 0))
+	if rank >= 3:
+		return -1
+	return RELIC_AFFINITY_COST[rank]
+
+
+## Renvoie le coût du rang max +1 d'un augment, ou -1 si déjà acheté.
+func max_cost(id: String) -> int:
+	if Upgrades.base_def(id).is_empty():
+		return -1
+	if id in relic()["max_bonus"]:
+		return -1
+	return RELIC_MAX_COST
+
+
+## Renvoie le coût de déblocage d'un diamant, ou -1 s'il est déjà débloqué.
+func diamond_cost(id: String) -> int:
+	if not Upgrades.base_def(id).is_empty():
+		# Pas un diamant.
+		return -1
+	var diamond_exists := false
+	for d in Upgrades.DIAMONDS:
+		if d.id == id:
+			diamond_exists = true
+			break
+	if not diamond_exists:
+		return -1
+	if is_diamond_unlocked(id):
+		return -1
+	return RELIC_DIAMOND_COST
+
+
+func reroll_cost() -> int:
+	var rank := int(relic()["rerolls"])
+	if rank >= 2:
+		return -1
+	return RELIC_REROLL_COST[rank]
+
+
+func banish_cost() -> int:
+	var rank := int(relic()["banish"])
+	if rank >= 3:
+		return -1
+	return RELIC_BANISH_COST[rank]
+
+
+func rarity_cost() -> int:
+	var rank := int(relic()["rarity"])
+	if rank >= 3:
+		return -1
+	return RELIC_RARITY_COST[rank]
+
+
+func buy_affinity(id: String) -> bool:
+	var cost := affinity_cost(id)
+	if cost < 0:
+		return false
+	if not spend_ashes(cost):
+		return false
+	var r := relic()
+	r["affinity"][id] = int(r["affinity"].get(id, 0)) + 1
+	data["relic"] = r
+	save_data()
+	return true
+
+
+func buy_max(id: String) -> bool:
+	var cost := max_cost(id)
+	if cost < 0:
+		return false
+	if not spend_ashes(cost):
+		return false
+	var r := relic()
+	r["max_bonus"].append(id)
+	data["relic"] = r
+	save_data()
+	return true
+
+
+func buy_diamond(id: String) -> bool:
+	var cost := diamond_cost(id)
+	if cost < 0:
+		return false
+	if not spend_ashes(cost):
+		return false
+	var r := relic()
+	r["diamonds"].append(id)
+	data["relic"] = r
+	save_data()
+	return true
+
+
+func buy_reroll() -> bool:
+	var cost := reroll_cost()
+	if cost < 0:
+		return false
+	if not spend_ashes(cost):
+		return false
+	var r := relic()
+	r["rerolls"] = int(r["rerolls"]) + 1
+	data["relic"] = r
+	save_data()
+	return true
+
+
+func buy_banish() -> bool:
+	var cost := banish_cost()
+	if cost < 0:
+		return false
+	if not spend_ashes(cost):
+		return false
+	var r := relic()
+	r["banish"] = int(r["banish"]) + 1
+	data["relic"] = r
+	save_data()
+	return true
+
+
+func buy_rarity() -> bool:
+	var cost := rarity_cost()
+	if cost < 0:
+		return false
+	if not spend_ashes(cost):
+		return false
+	var r := relic()
+	r["rarity"] = int(r["rarity"]) + 1
+	data["relic"] = r
+	save_data()
+	return true

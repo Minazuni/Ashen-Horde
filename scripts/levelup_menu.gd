@@ -7,6 +7,7 @@ extends Control
 
 signal chosen(option: Dictionary)
 signal reroll_pressed
+signal banish_pressed(index: int)
 
 const Upgrades := preload("res://scripts/upgrades.gd")
 const Icon := preload("res://scripts/upgrade_icon.gd")
@@ -29,7 +30,9 @@ var _title: Label
 var _subtitle: Label
 var _row: HBoxContainer
 var _reroll_button: Button
+var _banish_button: Button
 var _intro: Tween
+var _banish_mode := false
 
 
 ## Rayons lumineux derrière le titre (tournent lentement).
@@ -91,6 +94,7 @@ func _ready() -> void:
 	bottom.add_theme_constant_override("separation", 18)
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(bottom)
+
 	_reroll_button = Button.new()
 	_reroll_button.custom_minimum_size = Vector2(360, 40)
 	_reroll_button.add_theme_font_size_override("font_size", 15)
@@ -105,6 +109,22 @@ func _ready() -> void:
 		_reroll_button.add_theme_stylebox_override(state, _box(Color(0.07, 0.06, 0.05, 0.95), border, 1))
 	_reroll_button.pressed.connect(reroll)
 	bottom.add_child(_reroll_button)
+
+	_banish_button = Button.new()
+	_banish_button.custom_minimum_size = Vector2(360, 40)
+	_banish_button.add_theme_font_size_override("font_size", 15)
+	_banish_button.add_theme_color_override("font_color", BONE)
+	_banish_button.add_theme_color_override("font_hover_color", GOLD)
+	_banish_button.add_theme_color_override("font_focus_color", GOLD)
+	_banish_button.add_theme_color_override("font_disabled_color", Color(BONE_DIM, 0.45))
+	for state in ["normal", "hover", "focus", "pressed", "disabled"]:
+		var border := GOLD if state in ["hover", "focus", "pressed"] else Color(0.3, 0.24, 0.16)
+		if state == "disabled":
+			border = Color(0.16, 0.14, 0.12)
+		_banish_button.add_theme_stylebox_override(state, _box(Color(0.07, 0.06, 0.05, 0.95), border, 1))
+	_banish_button.pressed.connect(toggle_banish_mode)
+	bottom.add_child(_banish_button)
+
 	bottom.add_child(_label("Clique sur une carte pour la prendre", 14, BONE_DIM))
 
 
@@ -114,14 +134,22 @@ func _process(_delta: float) -> void:
 
 
 ## Affiche le menu. Appelé à nouveau après une relance : les cartes se retournent.
-func open(level: int, options: Array, levels: Dictionary, rerolls: int) -> void:
+func open(level: int, options: Array, levels: Dictionary, rerolls: int, banishes: int = 0) -> void:
 	var refresh := visible and is_choosing
 	is_choosing = true
+	_banish_mode = false
 	_options = options
 	visible = true
 	_title.text = "NIVEAU %d" % level
 	_reroll_button.text = "↻  Relancer les propositions   [T]   ·   %d restante%s" % [rerolls, "s" if rerolls > 1 else ""]
 	_reroll_button.disabled = rerolls <= 0
+	# Bannir : bouton masqué si aucune charge n'a jamais été achetée.
+	_banish_button.visible = banishes > 0
+	if banishes > 0:
+		_banish_button.text = "⊘  Bannir   [B]   ·   %d restante%s" % [banishes, "s" if banishes > 1 else ""]
+		_banish_button.disabled = false
+	else:
+		_banish_button.visible = false
 	for t in _loops:
 		if t and t.is_valid():
 			t.kill()
@@ -165,12 +193,14 @@ func _play_intro() -> void:
 	_title.scale = Vector2(0.6, 0.6)
 	_title.modulate.a = 0.0
 	_reroll_button.modulate.a = 0.0
+	_banish_button.modulate.a = 0.0
 	_intro = create_tween().set_parallel(true)
 	_intro.tween_property(_dim, "color:a", 0.72, 0.25)
 	_intro.tween_property(_rays, "modulate:a", 1.0, 0.6)
 	_intro.tween_property(_title, "modulate:a", 1.0, 0.2)
 	_intro.tween_property(_title, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_intro.tween_property(_reroll_button, "modulate:a", 1.0, 0.3).set_delay(0.45)
+	_intro.tween_property(_banish_button, "modulate:a", 1.0, 0.3).set_delay(0.45)
 
 
 ## Arrivée d'une carte : glisse depuis le bas en tournant légèrement, ou se retourne.
@@ -241,8 +271,17 @@ func _flourish(i: int, o: Dictionary) -> void:
 
 
 ## Choisit la carte `index` : elle s'élève et s'illumine, les autres tombent.
+## Si le mode Bannir est actif, émet banish_pressed au lieu de chosen.
 func choose(index: int) -> void:
 	if not is_choosing or index >= _options.size():
+		return
+	if _banish_mode:
+		_banish_mode = false
+		is_choosing = false
+		Sound.play("click")
+		_subtitle.text = "Choisis une bénédiction"
+		_subtitle.add_theme_color_override("font_color", BONE_DIM)
+		banish_pressed.emit(index)
 		return
 	is_choosing = false
 	var option: Dictionary = _options[index]
@@ -263,6 +302,7 @@ func choose(index: int) -> void:
 	t.tween_property(_title, "modulate:a", 0.0, 0.2).set_delay(0.1)
 	t.tween_property(_rays, "modulate:a", 0.0, 0.25)
 	t.tween_property(_reroll_button, "modulate:a", 0.0, 0.15)
+	t.tween_property(_banish_button, "modulate:a", 0.0, 0.15)
 	t.chain().tween_callback(func() -> void:
 		if not is_choosing:
 			visible = false
@@ -275,9 +315,23 @@ func reroll() -> void:
 		reroll_pressed.emit()
 
 
+## Active/désactive le mode Bannir (choix d'une carte à retirer).
+func toggle_banish_mode() -> void:
+	if not is_choosing or _banish_button.visible == false:
+		return
+	_banish_mode = not _banish_mode
+	if _banish_mode:
+		_subtitle.text = "Choisis la bénédiction à bannir pour cette partie"
+		_subtitle.add_theme_color_override("font_color", Upgrades.DIAMOND.color)
+	else:
+		_subtitle.text = "Choisis une bénédiction"
+		_subtitle.add_theme_color_override("font_color", BONE_DIM)
+
+
 ## Ferme sans animation (fin de partie).
 func close() -> void:
 	is_choosing = false
+	_banish_mode = false
 	visible = false
 
 
@@ -390,7 +444,8 @@ func _card(i: int, o: Dictionary, levels: Dictionary) -> Control:
 		pips.alignment = BoxContainer.ALIGNMENT_CENTER
 		pips.add_theme_constant_override("separation", 4)
 		pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		for k in int(u.max):
+		var max_r: int = Upgrades.max_rank(u.id)
+		for k in max_r:
 			var pip := ColorRect.new()
 			pip.custom_minimum_size = Vector2(14, 6)
 			pip.mouse_filter = Control.MOUSE_FILTER_IGNORE

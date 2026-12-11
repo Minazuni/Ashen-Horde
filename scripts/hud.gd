@@ -11,6 +11,8 @@ const SOUL := Color(0.62, 0.8, 1.0)
 
 signal menu_requested
 signal restart_requested
+signal reroll_requested
+signal banish_requested(index: int)
 
 var is_over := false
 ## Vrai tant que le menu de montée de niveau est ouvert (animation de sortie comprise).
@@ -21,7 +23,6 @@ var is_paused := false
 ## Le menu pause demande le grimoire : main.gd y répond avec show_codex().
 signal codex_requested
 ## Bouton « Relancer » du menu de montée de niveau.
-signal reroll_requested
 var _codex: Control
 const SettingsMenu := preload("res://scripts/settings_menu.gd")
 var _settings: Control
@@ -162,6 +163,12 @@ func _build_death_menu(elapsed: float, kills: int, level: int, unlocked: Array, 
 		var balance_line := _label("Solde : %d Cendres" % GameData.data.ashes, 16, BONE_DIM)
 		balance_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(balance_line)
+	# Diamants débloqués.
+	if ashes.has("diamonds"):
+		for diamond_name in ashes["diamonds"]:
+			var d_line := _label("Diamant débloqué : %s" % diamond_name, 18, Color(0.6, 0.9, 1.0))
+			d_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			box.add_child(d_line)
 
 	for class_name_text in unlocked:
 		var l := _label("Débloqué — %s" % class_name_text, 20, GOLD)
@@ -190,10 +197,10 @@ func _build_death_menu(elapsed: float, kills: int, level: int, unlocked: Array, 
 ## Affiche le choix d'améliorations (cartes animées, voir levelup_menu.gd).
 ## `options` : propositions de Upgrades.pick, `levels` : rang actuel de chacune,
 ## `on_choose(option)` appelé une fois la carte choisie partie.
-func show_level_up(level: int, options: Array, levels: Dictionary, on_choose: Callable, rerolls := 0) -> void:
+func show_level_up(level: int, options: Array, levels: Dictionary, on_choose: Callable, rerolls := 0, banishes := 0) -> void:
 	_on_choose = on_choose
 	move_child(_levelup, get_child_count() - 1)
-	_levelup.open(level, options, levels, rerolls)
+	_levelup.open(level, options, levels, rerolls, banishes)
 
 
 func _choose(index: int) -> void:
@@ -222,10 +229,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif is_choosing and event is InputEventKey and event.pressed and not event.echo:
 		# Une bénédiction se prend uniquement au clic (pas de touche : on ne la prend
-		# pas par erreur en jouant). T relance les propositions.
-		if event.physical_keycode == KEY_T:
-			_reroll()
-			get_viewport().set_input_as_handled()
+		# pas par erreur en jouant). T relance les propositions, B active Bannir.
+		match event.physical_keycode:
+			KEY_T:
+				_reroll()
+				get_viewport().set_input_as_handled()
+			KEY_B:
+				_levelup.toggle_banish_mode()
+				get_viewport().set_input_as_handled()
 
 
 # ---------- construction de l'interface ----------
@@ -323,6 +334,7 @@ func _build_levelup_menu() -> void:
 	add_child(_levelup)
 	_levelup.chosen.connect(func(option: Dictionary) -> void: _on_choose.call(option))
 	_levelup.reroll_pressed.connect(func() -> void: reroll_requested.emit())
+	_levelup.banish_pressed.connect(func(index: int) -> void: banish_requested.emit(index))
 
 
 func _button_style(bg: Color, border: Color) -> StyleBoxFlat:
