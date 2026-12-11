@@ -1,6 +1,9 @@
 extends CanvasLayer
-## Affichage au style sombre : barre de vie, temps, ennemis abattus, barre d'âmes (XP),
-## menu de montée de niveau et écran de fin. Reste actif pendant la pause.
+## Affichage au style sombre. En bas : orbe de vie (gauche), cases de compétences
+## et de dash avec recharge en balayage, orbe d'âmes (droite, niveau). En haut :
+## temps, zone, gardien et événement au centre ; alliés à gauche ; abattus, série,
+## Cendres et Braises à droite. Menus de montée de niveau, pause et fin.
+## Reste actif pendant la pause.
 
 const BONE := Color(0.86, 0.8, 0.68)
 const BONE_DIM := Color(0.6, 0.56, 0.48)
@@ -31,12 +34,21 @@ var in_settings: bool:
 	get:
 		return _settings != null and _settings.visible
 
-var _health_bar: ProgressBar
-var _health_label: Label
+const W := preload("res://scripts/hud_widgets.gd")
+const Braises := preload("res://scripts/braises.gd")
+const ICONS := "res://assets/textures/ui/icon_%s.png"
+const ACTION_BAR := preload("res://assets/textures/ui/action_bar.png")
+const SLOT_SIDE := 70.0
+const ORB_SIZE := 168.0
+
+var _health_orb: W.Orb
+var _soul_orb: W.Orb
+var _last_health := Vector2(-1, -1)
 var _time_label: Label
 var _kills_label: Label
-var _xp_bar: ProgressBar
-var _level_label: Label
+var _bottom: Control
+var _slot_row: HBoxContainer
+var _dash_slot: W.Slot
 var _levelup: Control
 var _levelup_bonus := false
 var _on_choose: Callable
@@ -48,14 +60,23 @@ var _zone_hint: Label
 var _boss_root: Control
 var _boss_name: Label
 var _boss_bar: ProgressBar
-var _buffs_label: Label
+var _buffs_box: HBoxContainer
+var _buff_chips := {}
+var _buff_max := {}
+var _party_box: VBoxContainer
+var _party_cards: Array = []
+var _event_root: Control
+var _event_title: Label
+var _event_bar: ProgressBar
+var _event_desc: Label
+var _ash_label: Label
+var _braise_box: HBoxContainer
+var _braise_label: Label
+var _last_ashes := -1
 var _pickup_label: Label
 var _pickup_tween: Tween
 var _fade: ColorRect
 var is_fading := false
-var _dash_label: Label
-var _dash_box: HBoxContainer
-var _dash_pips: Array[ProgressBar] = []
 var _hurt_flash: ColorRect
 var _combo_label: Label
 var _combo_tween: Tween
@@ -67,32 +88,38 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_game_over.visible = false
 	_build_top_bar()
-	_build_xp_bar()
+	_build_bottom()
 	_build_levelup_menu()
 	_build_pause_menu()
 	_build_toast()
-	_build_dash_ui()
-	# Touches changées dans les Paramètres : les textes « [E] » suivent.
+	# Touches changées dans les Paramètres : les touches des cases suivent.
 	InputSetup.bindings_changed.connect(func() -> void:
-		_dash_label.text = "Dash  [%s]" % InputSetup.action_labels("dash")
+		_dash_slot.setup("Dash", InputSetup.action_labels("dash"), GOLD)
 		if not _skills_shown.is_empty():
 			setup_skills(_skills_shown))
 	_build_feel_ui()
 	_build_zone_ui()
+	_build_party_ui()
+	_build_run_panel()
+	_build_event_ui()
+	move_child(_fade, -1)
 
 
 func update_stats(health: float, max_health: float, elapsed: float, kills: int) -> void:
-	_health_bar.max_value = max_health
-	_health_bar.value = health
-	_health_label.text = "%d / %d" % [ceili(health), int(max_health)]
-	_time_label.text = _format_time(elapsed)
-	_kills_label.text = "Abattus  %d" % kills
+	var hp := Vector2(ceilf(health), max_health)
+	if hp != _last_health:
+		_last_health = hp
+		_health_orb.set_value(health / maxf(max_health, 1.0), str(int(hp.x)), "/ %d" % int(max_health))
+	var t := _format_time(elapsed)
+	if _time_label.text != t:
+		_time_label.text = t
+	var k := str(kills)
+	if _kills_label.text != k:
+		_kills_label.text = k
 
 
 func update_xp(xp: int, needed: int, level: int) -> void:
-	_xp_bar.max_value = needed
-	_xp_bar.value = xp
-	_level_label.text = "Niveau %d" % level
+	_soul_orb.set_value(float(xp) / maxf(needed, 1), str(level), "niveau")
 
 
 func show_game_over(elapsed: float, kills: int, level: int, unlocked: Array = [], zone := 1, ashes: Dictionary = {}) -> void:
@@ -101,6 +128,11 @@ func show_game_over(elapsed: float, kills: int, level: int, unlocked: Array = []
 	if is_paused:
 		toggle_pause()
 	_game_over.visible = false
+	# Le menu de mort occupe le bas de l'écran : orbes et cases s'effacent.
+	var tw := create_tween()
+	tw.tween_property(_bottom, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(func() -> void: _bottom.visible = false)
+	_event_root.visible = false
 	_build_death_menu(elapsed, kills, level, unlocked, zone, ashes)
 
 
@@ -270,65 +302,93 @@ func _frame_style() -> StyleBoxFlat:
 	return s
 
 
+func _icon(id: String, side: float) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = load(ICONS % id)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.custom_minimum_size = Vector2(side, side)
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
+
+
 func _build_top_bar() -> void:
-	# Barre de vie en haut à gauche.
-	_health_bar = ProgressBar.new()
-	_health_bar.show_percentage = false
-	add_child(_health_bar)
-	_health_bar.position = Vector2(24, 18)
-	_health_bar.size = Vector2(460, 30)
-	_health_bar.add_theme_stylebox_override("background", _frame_style())
-	_health_bar.add_theme_stylebox_override("fill", _bar_style(BLOOD, 1))
-	# Les PV s'écrivent dans la barre elle-même.
-	_health_label = _label("", 17, BONE)
-	_health_bar.add_child(_health_label)
-	_health_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_health_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_health_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# Temps au centre, sablier à gauche.
+	var time_row := HBoxContainer.new()
+	time_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	time_row.add_theme_constant_override("separation", 6)
+	time_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(time_row)
+	time_row.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	time_row.offset_left = -120
+	time_row.offset_right = 120
+	time_row.offset_top = 10
+	time_row.offset_bottom = 46
+	time_row.add_child(_icon("hourglass", 30))
+	_time_label = _label("00:00", 28, BONE)
+	time_row.add_child(_time_label)
 
-	# Temps au centre.
-	_time_label = _label("00:00", 26, BONE)
-	add_child(_time_label)
-	_time_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_time_label.offset_left = -80
-	_time_label.offset_right = 80
-	_time_label.offset_top = 14
-	_time_label.offset_bottom = 50
-
-	# Ennemis abattus à droite.
-	_kills_label = _label("Abattus  0", 18, BONE_DIM)
-	add_child(_kills_label)
-	_kills_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	_kills_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_kills_label.offset_left = -260
-	_kills_label.offset_right = -24
-	_kills_label.offset_top = 18
-	_kills_label.offset_bottom = 44
+	# Abattus à droite, avec le crâne.
+	var kills_row := HBoxContainer.new()
+	kills_row.alignment = BoxContainer.ALIGNMENT_END
+	kills_row.add_theme_constant_override("separation", 6)
+	kills_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(kills_row)
+	kills_row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	kills_row.offset_left = -260
+	kills_row.offset_right = -20
+	kills_row.offset_top = 12
+	kills_row.offset_bottom = 44
+	_kills_label = _label("0", 24, BONE)
+	kills_row.add_child(_kills_label)
+	kills_row.add_child(_icon("skull", 30))
 
 
-func _build_xp_bar() -> void:
-	_xp_bar = ProgressBar.new()
-	_xp_bar.show_percentage = false
-	add_child(_xp_bar)
-	_xp_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_xp_bar.offset_left = 200
-	_xp_bar.offset_right = -200
-	_xp_bar.offset_top = -28
-	_xp_bar.offset_bottom = -18
-	_xp_bar.add_theme_stylebox_override("background", _frame_style())
-	_xp_bar.add_theme_stylebox_override("fill", _bar_style(SOUL, 1))
-	_xp_bar.max_value = 5
-	_xp_bar.value = 0
+## Bas de l'écran : socle, orbe de vie, cases (compétences, objet, dash), orbe d'âmes.
+func _build_bottom() -> void:
+	var width := 820.0
+	var height := 190.0
+	_bottom = Control.new()
+	_bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_bottom)
+	_bottom.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_bottom.offset_left = -width * 0.5
+	_bottom.offset_right = width * 0.5
+	_bottom.offset_top = -height
+	_bottom.offset_bottom = 0
 
-	_level_label = _label("Niveau 1", 18, GOLD)
-	add_child(_level_label)
-	_level_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_level_label.offset_left = -100
-	_level_label.offset_right = 100
-	_level_label.offset_top = -58
-	_level_label.offset_bottom = -32
+	var bar := TextureRect.new()
+	bar.texture = ACTION_BAR
+	bar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bar.stretch_mode = TextureRect.STRETCH_SCALE
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bottom.add_child(bar)
+	var bar_h := width * float(ACTION_BAR.get_height()) / ACTION_BAR.get_width()
+	bar.position = Vector2(0, height - bar_h + 6)
+	bar.size = Vector2(width, bar_h)
+
+	_health_orb = W.Orb.new(ORB_SIZE, Color(0.9, 0.12, 0.08), Color(0.3, 0.0, 0.02), Color(1.0, 0.55, 0.35, 0.7))
+	_health_orb.low_warning = true
+	_bottom.add_child(_health_orb)
+	_health_orb.position = Vector2(-ORB_SIZE * 0.32, height - ORB_SIZE - 2)
+
+	_soul_orb = W.Orb.new(ORB_SIZE, Color(0.55, 0.8, 1.0), Color(0.06, 0.16, 0.4), Color(0.8, 0.95, 1.0, 0.4))
+	_soul_orb.trail_speed = 3.0
+	_bottom.add_child(_soul_orb)
+	_soul_orb.position = Vector2(width - ORB_SIZE * 0.68, height - ORB_SIZE - 2)
+	_soul_orb.set_value(0.0, "1", "niveau")
+
+	_slot_row = HBoxContainer.new()
+	_slot_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_slot_row.add_theme_constant_override("separation", 16)
+	_slot_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bottom.add_child(_slot_row)
+	_slot_row.position = Vector2(ORB_SIZE * 0.6, height - bar_h * 0.5 - SLOT_SIDE * 0.5 - 4)
+	_slot_row.size = Vector2(width - ORB_SIZE * 1.2, SLOT_SIDE + 18)
+
+	_dash_slot = W.Slot.new(SLOT_SIDE)
+	_dash_slot.setup("Dash", InputSetup.action_labels("dash"), GOLD)
+	_slot_row.add_child(_dash_slot)
 
 
 func _build_levelup_menu() -> void:
@@ -390,13 +450,13 @@ func _build_toast() -> void:
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.offset_left = -400
 	_toast.offset_right = 400
-	_toast.offset_top = 90
-	_toast.offset_bottom = 160
+	_toast.offset_top = 150
+	_toast.offset_bottom = 220
 	_toast.visible = false
 
-	_class_label = _label("", 14, BONE_DIM)
+	_class_label = _label("", 16, GOLD)
 	add_child(_class_label)
-	_class_label.position = Vector2(26, 66)
+	_class_label.position = Vector2(20, 12)
 
 
 func _build_pause_menu() -> void:
@@ -472,6 +532,173 @@ func _menu_button(text: String) -> Button:
 	return button
 
 
+# ---------- événements ----------
+
+## Suivi de l'événement en cours sous la ligne de zone : nom, consigne et jauge.
+## `progress` : part restante (temps) ou acquise (sanctuaire), `right` : texte à droite.
+func update_event(title: String, desc: String, progress: float, right: String, color := GOLD) -> void:
+	if not _event_root.visible:
+		_event_root.visible = true
+		_event_root.modulate = Color.WHITE
+		_zone_hint.visible = false
+	var t := "%s   %s" % [title, right]
+	if _event_title.text != t:
+		_event_title.text = t
+	if _event_desc.text != desc:
+		_event_desc.text = desc
+	var v := snappedf(progress, 0.005)
+	if not is_equal_approx(_event_bar.value, v):
+		_event_bar.value = v
+	if _event_bar.get_meta("color", Color.BLACK) != color:
+		_event_bar.set_meta("color", color)
+		_event_bar.add_theme_stylebox_override("fill", _bar_style(color, 1))
+		_event_title.add_theme_color_override("font_color", color.lightened(0.2))
+
+
+## Fin de l'événement : la ligne affiche l'issue puis s'efface.
+func end_event(success: bool) -> void:
+	if not _event_root.visible:
+		return
+	_event_title.text = "Réussi !" if success else "Échoué"
+	_event_title.add_theme_color_override("font_color", Color(0.55, 1.0, 0.55) if success else Color(1.0, 0.45, 0.4))
+	_event_desc.text = ""
+	var tw := create_tween()
+	tw.tween_interval(1.6)
+	tw.tween_property(_event_root, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(func() -> void:
+		_event_root.visible = false
+		_zone_hint.visible = not _boss_root.visible)
+
+
+func _build_event_ui() -> void:
+	_event_root = VBoxContainer.new()
+	_event_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_event_root.add_theme_constant_override("separation", 2)
+	add_child(_event_root)
+	_event_root.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_event_root.offset_left = -220
+	_event_root.offset_right = 220
+	_event_root.offset_top = 70
+	_event_root.offset_bottom = 130
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 6)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_event_root.add_child(row)
+	row.add_child(_icon("horn", 24))
+	_event_title = _label("", 17, GOLD)
+	row.add_child(_event_title)
+	_event_bar = ProgressBar.new()
+	_event_bar.show_percentage = false
+	_event_bar.max_value = 1.0
+	_event_bar.custom_minimum_size = Vector2(0, 8)
+	_event_bar.add_theme_stylebox_override("background", _frame_style())
+	_event_bar.add_theme_stylebox_override("fill", _bar_style(GOLD, 1))
+	_event_root.add_child(_event_bar)
+	_event_desc = _label("", 13, BONE_DIM)
+	_event_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_event_root.add_child(_event_desc)
+	_event_root.visible = false
+
+
+# ---------- alliés (multijoueur) ----------
+
+## `allies` : liste de fiches (voir hud_widgets.gd, PartyCard.set_data).
+func update_party(allies: Array) -> void:
+	while _party_cards.size() < allies.size():
+		var card := W.PartyCard.new()
+		_party_box.add_child(card)
+		_party_cards.append(card)
+	for i in _party_cards.size():
+		var card: Control = _party_cards[i]
+		card.visible = i < allies.size()
+		if card.visible:
+			card.set_data(allies[i])
+
+
+func _build_party_ui() -> void:
+	_party_box = VBoxContainer.new()
+	_party_box.add_theme_constant_override("separation", 4)
+	_party_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_party_box)
+	_party_box.position = Vector2(18, 42)
+
+
+# ---------- Cendres et Braises ----------
+
+## Cendres que rapporterait la partie si elle s'arrêtait maintenant (Braises comprises).
+func update_ashes(total: int) -> void:
+	if total == _last_ashes:
+		return
+	_last_ashes = total
+	_ash_label.text = "%d Cendres" % total
+	_ash_label.pivot_offset = _ash_label.size * Vector2(1.0, 0.5)
+	var tw := create_tween()
+	tw.tween_property(_ash_label, "scale", Vector2.ONE * 1.15, 0.08)
+	tw.tween_property(_ash_label, "scale", Vector2.ONE, 0.2)
+
+
+## Braises actives et corruption : une braise par Braise, l'œil pour la corruption.
+func set_braises(active: Array, corruption: int) -> void:
+	for c in _braise_box.get_children():
+		c.queue_free()
+	if active.is_empty() and corruption <= 0:
+		_braise_label.visible = false
+		return
+	for id in active:
+		var b := Braises.get_braise(id)
+		if b.is_empty():
+			continue
+		var ic := _icon("braise", 26)
+		_braise_box.add_child(ic)
+	if corruption > 0:
+		var eye := _icon("corruption", 26)
+		_braise_box.add_child(eye)
+		var lvl := _label(str(corruption), 15, Color(0.8, 0.5, 1.0))
+		_braise_box.add_child(lvl)
+	var names := []
+	for id in active:
+		var b := Braises.get_braise(id)
+		if not b.is_empty():
+			names.append(b.name)
+	if corruption > 0:
+		names.append("Corruption %d" % corruption)
+	_braise_label.text = "%s\nCendres x%.2f" % [", ".join(names), Braises.ash_mult(active, corruption)]
+	_braise_label.visible = true
+
+
+func _build_run_panel() -> void:
+	var box := VBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_BEGIN
+	box.add_theme_constant_override("separation", 2)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(box)
+	box.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	box.offset_left = -300
+	box.offset_right = -20
+	box.offset_top = 84
+	box.offset_bottom = 200
+	var ash_row := HBoxContainer.new()
+	ash_row.alignment = BoxContainer.ALIGNMENT_END
+	ash_row.add_theme_constant_override("separation", 6)
+	ash_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(ash_row)
+	_ash_label = _label("0 Cendres", 18, GOLD)
+	ash_row.add_child(_ash_label)
+	ash_row.add_child(_icon("ashes", 28))
+	_braise_box = HBoxContainer.new()
+	_braise_box.alignment = BoxContainer.ALIGNMENT_END
+	_braise_box.add_theme_constant_override("separation", 2)
+	_braise_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_braise_box)
+	_braise_label = _label("", 12, Color(1.0, 0.62, 0.35))
+	_braise_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_braise_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_braise_label.custom_minimum_size = Vector2(280, 0)
+	_braise_label.visible = false
+	box.add_child(_braise_label)
+
+
 # ---------- zones, gardiens, objets ----------
 
 const BUFF_NAMES := {"boots": "Bottes", "bow": "Arc"}
@@ -497,6 +724,7 @@ func show_boss(boss_name: String) -> void:
 	_boss_root.visible = true
 	_zone_label.visible = false
 	_zone_hint.visible = false
+	_event_root.visible = false
 
 
 func update_boss(health: float, max_health: float) -> void:
@@ -510,16 +738,23 @@ func hide_boss() -> void:
 	_zone_hint.visible = true
 
 
-## Bonus temporaires actifs (id -> secondes restantes), en bas à gauche.
+## Bonus temporaires actifs (id -> secondes restantes) : pastilles au-dessus de
+## l'orbe de vie, avec un anneau qui se vide.
 func update_buffs(buffs: Dictionary) -> void:
-	var lines := []
 	for id in buffs:
-		lines.append("%s  %.1f s" % [BUFF_NAMES.get(id, id), buffs[id]])
-	_buffs_label.text = "\n".join(lines)
-	if buffs.size() == 1:
-		_buffs_label.add_theme_color_override("font_color", BUFF_COLORS.get(buffs.keys()[0], GOLD))
-	else:
-		_buffs_label.add_theme_color_override("font_color", GOLD)
+		var left: float = buffs[id]
+		if not _buff_chips.has(id):
+			var chip := W.BuffChip.new()
+			_buffs_box.add_child(chip)
+			_buff_chips[id] = chip
+			_buff_max[id] = left
+		_buff_max[id] = maxf(_buff_max[id], left)
+		_buff_chips[id].set_state(BUFF_NAMES.get(id, id), BUFF_COLORS.get(id, GOLD), left, _buff_max[id])
+	for id in _buff_chips.keys():
+		if not buffs.has(id):
+			_buff_chips[id].queue_free()
+			_buff_chips.erase(id)
+			_buff_max.erase(id)
 
 
 ## Court message au-dessus de la barre d'âmes quand on ramasse un objet.
@@ -584,14 +819,11 @@ func _build_zone_ui() -> void:
 	_boss_bar.add_theme_stylebox_override("background", _frame_style())
 	_boss_bar.add_theme_stylebox_override("fill", _bar_style(Color(0.75, 0.12, 0.08), 1))
 
-	_buffs_label = _label("", 18, GOLD)
-	add_child(_buffs_label)
-	_buffs_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	_buffs_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	_buffs_label.offset_left = 24
-	_buffs_label.offset_right = 260
-	_buffs_label.offset_top = -110
-	_buffs_label.offset_bottom = -40
+	_buffs_box = HBoxContainer.new()
+	_buffs_box.add_theme_constant_override("separation", 6)
+	_buffs_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bottom.add_child(_buffs_box)
+	_buffs_box.position = Vector2(-ORB_SIZE * 0.2, -40)
 
 	_pickup_label = _label("", 20, GOLD)
 	add_child(_pickup_label)
@@ -599,8 +831,8 @@ func _build_zone_ui() -> void:
 	_pickup_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pickup_label.offset_left = -300
 	_pickup_label.offset_right = 300
-	_pickup_label.offset_top = -96
-	_pickup_label.offset_bottom = -66
+	_pickup_label.offset_top = -236
+	_pickup_label.offset_bottom = -206
 	_pickup_label.modulate.a = 0.0
 
 	# Voile noir des transitions, par-dessus tout le reste.
@@ -613,47 +845,14 @@ func _build_zone_ui() -> void:
 
 # ---------- dash ----------
 
-## Une jauge par charge : pleine = prête, la suivante se remplit pendant la recharge.
+## Case du dash : charges restantes, balayage de la prochaine charge quand il n'en
+## reste aucune ; sinon un anneau fin montre la charge suivante.
 func update_dash(left: int, total: int, progress: float) -> void:
-	while _dash_pips.size() < total:
-		var pip := ProgressBar.new()
-		pip.show_percentage = false
-		pip.custom_minimum_size = Vector2(34, 10)
-		pip.max_value = 1.0
-		pip.add_theme_stylebox_override("background", _frame_style())
-		pip.add_theme_stylebox_override("fill", _bar_style(GOLD, 1))
-		_dash_box.add_child(pip)
-		_dash_pips.append(pip)
-	for i in _dash_pips.size():
-		if i < left:
-			_dash_pips[i].value = 1.0
-		elif i == left:
-			_dash_pips[i].value = progress
-		else:
-			_dash_pips[i].value = 0.0
-		_dash_pips[i].modulate = Color.WHITE if i < left else Color(1, 1, 1, 0.55)
-
-
-func _build_dash_ui() -> void:
-	# Lettre réellement imprimée sur la touche (A en AZERTY, Q en QWERTY).
-	var key := InputSetup.action_labels("dash")
-	_dash_label = _label("Dash  [%s]" % key, 15, BONE_DIM)
-	add_child(_dash_label)
-	_dash_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_dash_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_dash_label.offset_left = -190
-	_dash_label.offset_right = -24
-	_dash_label.offset_top = -66
-	_dash_label.offset_bottom = -46
-	_dash_box = HBoxContainer.new()
-	_dash_box.alignment = BoxContainer.ALIGNMENT_END
-	_dash_box.add_theme_constant_override("separation", 6)
-	add_child(_dash_box)
-	_dash_box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_dash_box.offset_left = -190
-	_dash_box.offset_right = -24
-	_dash_box.offset_top = -40
-	_dash_box.offset_bottom = -28
+	if left > 0:
+		_dash_slot.set_cooldown(0.0, 1.0, left if total > 1 else -1)
+	else:
+		# Secondes inconnues ici : on affiche la part restante en balayage seulement.
+		_dash_slot.set_cooldown(maxf(1.0 - progress, 0.001), 1.0, 0 if total > 1 else -1)
 
 
 # ---------- sensations ----------
@@ -695,8 +894,8 @@ func _build_feel_ui() -> void:
 	_combo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_combo_label.offset_left = -300
 	_combo_label.offset_right = -24
-	_combo_label.offset_top = 46
-	_combo_label.offset_bottom = 84
+	_combo_label.offset_top = 44
+	_combo_label.offset_bottom = 80
 	_combo_label.visible = false
 
 	_hurt_flash = ColorRect.new()
@@ -708,68 +907,36 @@ func _build_feel_ui() -> void:
 
 # ---------- compétences ----------
 
-var _skill_box: HBoxContainer
 var _skill_slots: Array = []
 
 
-## Crée une case par compétence, au-dessus du dash : touche, nom et recharge.
+## Crée une case par compétence (et objet), à gauche du dash.
 var _skills_shown: Array = []
 
 
 func setup_skills(skills: Array) -> void:
 	_skills_shown = skills
-	if _skill_box == null:
-		_skill_box = HBoxContainer.new()
-		_skill_box.alignment = BoxContainer.ALIGNMENT_END
-		_skill_box.add_theme_constant_override("separation", 10)
-		add_child(_skill_box)
-		_skill_box.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-		_skill_box.offset_left = -600
-		_skill_box.offset_right = -24
-		_skill_box.offset_top = -124
-		_skill_box.offset_bottom = -76
 	for slot in _skill_slots:
-		slot.panel.queue_free()
+		slot.queue_free()
 	_skill_slots.clear()
 	var actions := ["skill_1", "skill_2"]
 	for i in skills.size():
 		var action: String = skills[i].get("action", actions[mini(i, actions.size() - 1)])
-		var panel := PanelContainer.new()
-		panel.custom_minimum_size = Vector2(180, 44)
-		panel.add_theme_stylebox_override("panel", _frame_style())
-		var box := VBoxContainer.new()
-		box.add_theme_constant_override("separation", 4)
-		panel.add_child(box)
-		var key := InputSetup.action_label(action)
-		var title := _label("[%s]  %s" % [key, skills[i].name], 15, GOLD)
-		title.tooltip_text = skills[i].desc
-		box.add_child(title)
-		var bar := ProgressBar.new()
-		bar.show_percentage = false
-		bar.custom_minimum_size = Vector2(0, 8)
-		bar.max_value = 1.0
-		bar.add_theme_stylebox_override("background", _frame_style())
-		bar.add_theme_stylebox_override("fill", _bar_style(skills[i].get("color", GOLD) if skills[i].has("action") else GOLD, 1))
-		box.add_child(bar)
-		_skill_box.add_child(panel)
-		_skill_slots.append({"panel": panel, "title": title, "bar": bar})
+		var slot := W.Slot.new(SLOT_SIDE)
+		var col: Color = skills[i].get("color", GOLD)
+		if action == "equipment":
+			col = Color(0.75, 0.85, 0.55)
+		slot.setup(skills[i].name, InputSetup.action_label(action), col)
+		_slot_row.add_child(slot)
+		_skill_slots.append(slot)
+	# Le dash reste la dernière case.
+	_slot_row.move_child(_dash_slot, -1)
 
 
 ## `cooldowns` : secondes restantes ; `maxes` : recharge complète.
 func update_skills(cooldowns: Array, maxes: Array) -> void:
-	for i in _skill_slots.size():
-		var slot: Dictionary = _skill_slots[i]
-		var left: float = cooldowns[i]
-		var ready := left <= 0.0
-		var value := 1.0 if ready else snappedf(1.0 - left / maxf(maxes[i], 0.01), 0.01)
-		if not is_equal_approx(slot.bar.value, value):
-			slot.bar.value = value
-		# Couleurs changées seulement quand l'état change : les modifier à chaque
-		# image forçait l'interface à se recalculer.
-		if slot.get("ready") != ready:
-			slot.ready = ready
-			slot.panel.modulate = Color.WHITE if ready else Color(1, 1, 1, 0.6)
-			slot.title.add_theme_color_override("font_color", GOLD if ready else BONE_DIM)
+	for i in mini(_skill_slots.size(), cooldowns.size()):
+		_skill_slots[i].set_cooldown(cooldowns[i], maxes[i])
 
 
 # ---------- grimoire des bénédictions ----------

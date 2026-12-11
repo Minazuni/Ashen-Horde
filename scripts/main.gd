@@ -181,6 +181,8 @@ func _ready() -> void:
 			var events_node := get_node_or_null("Events")
 			if events_node:
 				events_node.start_event(event_arg, _player.global_position + Vector3(5,0,5), randi()))
+	if "--hud-test" in OS.get_cmdline_user_args():
+		_run_hud_test()
 	if "--smoke-test" in OS.get_cmdline_user_args():
 		_smoke_test = true
 		_run_smoke_test()
@@ -204,6 +206,7 @@ func _apply_class(c: Dictionary) -> void:
 	slot.action = "equipment"
 	_hud.setup_skills(_skills.skills + [slot])
 	_hud.set_class_name(c.name)
+	_hud.set_braises(GameData.run_braises, GameData.run_corruption)
 
 
 func _process(delta: float) -> void:
@@ -245,6 +248,11 @@ func _process(delta: float) -> void:
 	if _challenge_timer <= 0.0 and not _run_over:
 		_challenge_timer = 0.5
 		var run_stats := _run_stats()
+		# Cendres de la partie jusqu'ici : gain calculé (Braises comprises) + contrats.
+		var ashes_now := int(GameData.ash_gain(run_stats).get("total", 0))
+		for entry in GameData.run_contract_gains:
+			ashes_now += int(entry[1])
+		_hud.update_ashes(ashes_now)
 		for ch in GameData.check_challenges(run_stats):
 			var reward := GameData.reward_text(ch)
 			_hud.show_toast("Défi accompli : %s" % ch.name + ("\n" + reward if reward != "" else ""))
@@ -516,6 +524,48 @@ func _smoke_pick_first() -> void:
 		_save_screenshot("smoke_levelup_choose.png")
 		return
 	_hud._choose(0)
+
+
+## --hud-test : remplit le HUD (alliés, bonus, recharges, Braises, événement, PV bas),
+## capture hud_full.png et hud_low.png, mesure le coût du HUD, puis quitte.
+func _run_hud_test() -> void:
+	await get_tree().create_timer(2.5).timeout
+	_hud.set_braises(["tough", "mist", "elites"], 1)
+	var allies := []
+	var names := ["Aldric", "Brune", "Cassius", "Dagny", "Elric"]
+	var ids := ["knight", "ranger", "pyro", "knight", "ranger"]
+	for i in 5:
+		var c := GameData.get_class_data(ids[i])
+		allies.append({"name": names[i], "class": c.name.split(" ")[0], "color": c.ember,
+			"hp": [1.0, 0.62, 0.18, 0.0, 0.85][i], "level": 3 + i, "down": i == 3, "revive": 0.4})
+	_hud.update_party(allies)
+	_hud.update_xp(_player.xp_to_next * 2 / 3, _player.xp_to_next, 4)
+	buffs["boots"] = BUFF_DURATION
+	buffs["bow"] = BUFF_DURATION * 0.4
+	_skills.cooldowns[0] = _skills.max_cooldown(0) * 0.65
+	_skills.cooldowns[1] = 2.4
+	_player.dash_left = 0
+	_player.dash_progress = 0.3
+	var events_node := get_node_or_null("Events")
+	if events_node:
+		events_node.start_event("sanctuary", _player.global_position + Vector3(6, 0, 6), 1)
+	await get_tree().create_timer(1.2).timeout
+	_player.dash_left = 0
+	_player.dash_progress = 0.2
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_save_screenshot("hud_full.png")
+	_player.health = _player.max_health * 0.2
+	_hud.update_combo(42)
+	await get_tree().create_timer(1.5).timeout
+	_save_screenshot("hud_low.png")
+	# Coût du HUD : temps de traitement moyen sur 120 images.
+	var t0 := Time.get_ticks_usec()
+	for i in 120:
+		_hud.update_stats(_player.health - i * 0.1, _player.max_health, elapsed + i, kills + i)
+		_hud.update_skills([_skills.cooldowns[0] - i * 0.016, 1.0, 0.0], [_skills.max_cooldown(0), 8.0, 1.0])
+	print("HUD update_cost_us=%.1f per frame  fps=%d" % [(Time.get_ticks_usec() - t0) / 120.0, Engine.get_frames_per_second()])
+	get_tree().quit()
 
 
 func _save_screenshot(file_name: String) -> void:
