@@ -214,6 +214,17 @@ static func make_mythic(def: Dictionary) -> Dictionary:
 		"rarity": "mythic", "slot": slot, "level": 1, "affixes": [], "reforged": -1,
 		"cls": def.get("cls", ""),
 	}
+	# Affixes de bonus d'augment (un par augment de départ).
+	var augments: Dictionary = def.get("augments", {})
+	for aug_id in augments:
+		var boost_greater := rng.randf() < 0.1
+		var boost_value: float = 37.5 if boost_greater else snappedf(rng.randf_range(10.0, 25.0), 0.1)
+		var aug_name: String = Upgrades.base_def(aug_id).get("name", str(aug_id))
+		piece.affixes.append({
+			"id": "aug_boost", "name": "Bonus %s" % aug_name,
+			"augment": aug_id, "value": boost_value, "greater": boost_greater,
+			"kind": "pct", "upgrade": "", "element": "", "pen": false,
+		})
 	for i in mini(2, allowed.size()):
 		var affix_def: Dictionary = allowed[i]
 		var greater := rng.randf() < 0.1
@@ -238,6 +249,15 @@ static func roll_legendary_affixes(slot: String, braises_count := 0) -> Array:
 
 ## Texte descriptif d'un affixe (avec ◆ pour majeur).
 static func affix_text(affix: Dictionary) -> String:
+	if affix.get("id", "") == "aug_boost":
+		var aug_id: String = str(affix.get("augment", ""))
+		var aug_def: Dictionary = Upgrades.base_def(aug_id)
+		var aug_name: String = aug_def.get("name", aug_id if aug_id != "" else "augment")
+		var value: float = affix.get("value", 0.0)
+		var text := "+%s %% à l'augment %s" % [("%.1f" % value).replace(".", ","), aug_name]
+		if affix.get("greater", false):
+			text = "◆ " + text
+		return text
 	var def := affix_by_id(affix.id)
 	var value: float = affix.value
 	var sgn := "+"

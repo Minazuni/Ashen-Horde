@@ -88,6 +88,8 @@ const DIAMONDS := [
 const DIAMOND_CHANCE := 0.05
 ## Rangs d'augments supplémentaires offerts par les mythiques portés (voir main.gd).
 static var mythic_bonus := {}
+## Bonus en % aux valeurs des augments, par id (posé par les mythiques portés).
+static var augment_boost := {}
 
 ## Fusions d'augments (section 10 du game design). `a` et `b` sont les ids des deux
 ## augments sources, `cost` le prix en Cendres pour apprendre la recette, `desc`
@@ -214,7 +216,11 @@ static func make(u: Dictionary, rarity: Dictionary) -> Dictionary:
 	var affinity_rank := affinity(u.id)
 	if u.kind == "pct" or u.kind == "flat":
 		amount *= 1.0 + 0.1 * affinity_rank
+		amount *= 1.0 + float(augment_boost.get(u.id, 0.0)) / 100.0
 	if u.kind == "int":
+		var boost_pct := float(augment_boost.get(u.id, 0.0))
+		if boost_pct > 0.0 and randf() < boost_pct / 100.0:
+			amount += 1.0
 		amount = maxf(1.0, floorf(amount))
 	return {
 		"id": u.id, "name": u.name, "desc": u.desc % _format(amount, u.kind),

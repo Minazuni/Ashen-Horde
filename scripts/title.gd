@@ -1314,15 +1314,20 @@ func _forge_piece_card(piece: Dictionary) -> Control:
 		var reforge_index := int(piece.get("reforged", -1))
 		var can_reforge: bool = GameData.data.get("resources", {}).size() > 0 and int(GameData.data.get("ashes", 0)) >= 60
 		if reforge_index >= 0:
-			var reforge_btn := UI.button("Retailler affixe %d — 60" % (reforge_index + 1), Vector2(0, 36))
-			reforge_btn.disabled = not can_reforge
-			reforge_btn.pressed.connect(func() -> void:
-				if GameData.forge_reforge(uid, reforge_index):
-					Sound.play("click")
-					_refresh_forge_view())
-			buttons.add_child(reforge_btn)
+			var target_affix: Dictionary = affixes[reforge_index]
+			if target_affix.get("id", "") != "aug_boost":
+				var reforge_btn := UI.button("Retailler affixe %d — 60" % (reforge_index + 1), Vector2(0, 36))
+				reforge_btn.disabled = not can_reforge
+				reforge_btn.pressed.connect(func() -> void:
+					if GameData.forge_reforge(uid, reforge_index):
+						Sound.play("click")
+						_refresh_forge_view())
+				buttons.add_child(reforge_btn)
 		else:
 			for i in affixes.size():
+				var affix: Dictionary = affixes[i]
+				if affix.get("id", "") == "aug_boost":
+					continue
 				var reforge_btn := UI.button("Retailler %d — 60" % (i + 1), Vector2(0, 36))
 				reforge_btn.disabled = not can_reforge
 				reforge_btn.pressed.connect(func() -> void:

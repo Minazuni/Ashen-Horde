@@ -113,6 +113,7 @@ func _ready() -> void:
 	_equipment.used.connect(func() -> void: _item_used = true)
 	GameData.begin_run()
 	Upgrades.mythic_bonus = {}
+	Upgrades.augment_boost = {}
 	_mythic_fired.clear()
 	mythic_trace = "--mythic-trace" in OS.get_cmdline_user_args()
 	Legendaries.reset()
@@ -153,6 +154,9 @@ func _ready() -> void:
 	for mid in mythic_ids:
 		var mdef: Dictionary = Mythics.get_def(mid)
 		if not mdef.is_empty():
+			# Simulation de test : +20 % d'augment_boost par augment de départ.
+			for aug_id in mdef.get("augments", {}):
+				Upgrades.augment_boost[aug_id] = float(Upgrades.augment_boost.get(aug_id, 0.0)) + 20.0
 			_apply_mythic_rules(mdef)
 	if not mythic_ids.is_empty():
 		GameData.run_corruption = mini(mythic_ids.size(), 2)
@@ -263,6 +267,8 @@ func _apply_gear() -> void:
 		if piece.is_empty():
 			continue
 		for affix in piece.get("affixes", []):
+			if affix.get("id", "") == "aug_boost":
+				continue
 			var upgrade_id: String = affix.get("upgrade", "")
 			if upgrade_id != "":
 				var option := {
@@ -279,6 +285,15 @@ func _apply_gear() -> void:
 					Elements.pen[element] = float(Elements.pen.get(element, 0.0)) + value
 				else:
 					Elements.damage_bonus[element] = float(Elements.damage_bonus.get(element, 0.0)) + value
+	# Bonus d'augment des mythiques portés : s'ajoutent aux valeurs des augments.
+	for piece in equipped:
+		if piece.is_empty() or piece.get("rarity", "") != "mythic":
+			continue
+		for affix in piece.get("affixes", []):
+			if affix.get("id", "") == "aug_boost":
+				var aug_id: String = str(affix.get("augment", ""))
+				var value: float = float(affix.get("value", 0.0)) * (1.0 + 0.05 * (int(piece.get("level", 1)) - 1))
+				Upgrades.augment_boost[aug_id] = float(Upgrades.augment_boost.get(aug_id, 0.0)) + value
 	# Mythiques portés : règles, augments de départ et élément.
 	for piece in equipped:
 		if piece.is_empty() or piece.get("rarity", "") != "mythic":
@@ -1059,7 +1074,27 @@ func _smoke_test_zones() -> void:
 	var dawn_def: Dictionary = Mythics.get_def("dawn_ash")
 	if not dawn_def.is_empty():
 		var mythic_piece: Dictionary = Gear.make_mythic(dawn_def)
-		mythic_piece_ok = mythic_piece.get("rarity", "") == "mythic" and mythic_piece.get("affixes", []).size() == 2
+		var boost_ids: Array = []
+		for a in mythic_piece.get("affixes", []):
+			if a.get("id", "") == "aug_boost":
+				boost_ids.append(str(a.get("augment", "")))
+		var boost_ok: bool = boost_ids.size() == 2 and "ferocity" in boost_ids and "skill_area" in boost_ids
+		var text_ok: bool = false
+		for a in mythic_piece.get("affixes", []):
+			if a.get("id", "") == "aug_boost":
+				var txt: String = Gear.affix_text(a)
+				var aug_label: String = Upgrades.base_def(str(a.get("augment", ""))).get("name", "?")
+				text_ok = text_ok or (txt.contains("% à l'augment") and txt.contains(aug_label))
+		mythic_piece_ok = mythic_piece.get("rarity", "") == "mythic" and mythic_piece.get("affixes", []).size() == 4 and boost_ok and text_ok
+		# Vérification de l'effet d'augment_boost sur make_by_id.
+		var saved_augment_boost := Upgrades.augment_boost.duplicate(true)
+		Upgrades.augment_boost = {}
+		var base_ferocity: float = Upgrades.make_by_id("ferocity", "bronze").amount
+		Upgrades.augment_boost["ferocity"] = 50.0
+		var boosted_ferocity: float = Upgrades.make_by_id("ferocity", "bronze").amount
+		Upgrades.augment_boost = saved_augment_boost
+		var boost_ratio_ok: bool = is_equal_approx(boosted_ferocity / base_ferocity, 1.5)
+		mythic_piece_ok = mythic_piece_ok and boost_ratio_ok
 		var saved_mythic_bonus := Upgrades.mythic_bonus.duplicate(true)
 		Upgrades.mythic_bonus = {}
 		var rank_before := Upgrades.max_rank("ferocity")

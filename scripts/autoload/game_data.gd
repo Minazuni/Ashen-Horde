@@ -611,6 +611,33 @@ func gear_collection() -> Array:
 	for piece in list:
 		if piece.get("slot", "") == "amulet":
 			piece["slot"] = "ring"
+	# Migration douce : les mythiques existants reçoivent leurs affixes aug_boost.
+	for piece in list:
+		if piece.get("rarity", "") != "mythic":
+			continue
+		var has_boost := false
+		for affix in piece.get("affixes", []):
+			if affix.get("id", "") == "aug_boost":
+				has_boost = true
+				break
+		if has_boost:
+			continue
+		var def: Dictionary = Mythics.get_def(str(piece.get("base", "")))
+		if def.is_empty():
+			continue
+		var rng := RandomNumberGenerator.new()
+		rng.randomize()
+		var boost_affixes: Array = []
+		for aug_id in def.get("augments", {}):
+			var boost_greater := rng.randf() < 0.1
+			var boost_value: float = 37.5 if boost_greater else snappedf(rng.randf_range(10.0, 25.0), 0.1)
+			var aug_name: String = Upgrades.base_def(aug_id).get("name", str(aug_id))
+			boost_affixes.append({
+				"id": "aug_boost", "name": "Bonus %s" % aug_name,
+				"augment": aug_id, "value": boost_value, "greater": boost_greater,
+				"kind": "pct", "upgrade": "", "element": "", "pen": false,
+			})
+		piece["affixes"] = boost_affixes + piece.get("affixes", [])
 	return list
 
 
@@ -796,6 +823,9 @@ func forge_reforge(uid: int, affix_index: int) -> bool:
 	if affix_index < 0 or affix_index >= affixes.size():
 		return false
 	if int(piece.get("reforged", -1)) >= 0 and int(piece.get("reforged", -1)) != affix_index:
+		return false
+	# Le bonus d'augment d'un mythique ne se retaille pas (avant tout paiement).
+	if affixes[affix_index].get("id", "") == "aug_boost":
 		return false
 	var resource_id: String = Gear.most_abundant_resource(data.get("resources", {}))
 	if resource_id == "":
