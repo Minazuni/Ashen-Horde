@@ -201,6 +201,7 @@ func _process(delta: float) -> void:
 		if busy:
 			_player._invulnerable_time = maxf(_player._invulnerable_time, 0.3)
 	_hud.update_stats(_player.health, _player.max_health, elapsed, kills)
+	_hud.update_details(_player, _weapon, upgrade_levels)
 	_tick_buffs(delta)
 	_hud.update_dash(_player.dash_left, _player.dash_charges, _player.dash_progress)
 	_hud.update_skills([_skills.cooldowns[0], _skills.cooldowns[1], _equipment.cooldown],

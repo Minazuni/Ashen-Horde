@@ -59,6 +59,22 @@ var _dash_pips: Array[ProgressBar] = []
 var _hurt_flash: ColorRect
 var _combo_label: Label
 var _combo_tween: Tween
+# HUD détaillé : niveau et régénération dans le bloc du héros, caractéristiques,
+# âmes en chiffres, bénédictions obtenues en bas à gauche.
+const Upgrades := preload("res://scripts/upgrades.gd")
+const UpgradeIcon := preload("res://scripts/upgrade_icon.gd")
+const STAT_ORDER := ["damage", "rate", "crit", "shots", "armor", "regen", "speed", "range"]
+const STAT_NAMES := {"damage": "Dégâts", "rate": "Cadence", "crit": "Critique", "shots": "Tirs",
+	"armor": "Armure", "regen": "Régén.", "speed": "Vitesse", "range": "Portée"}
+## Rafraîchissement des chiffres détaillés (s) : inutile de recalculer à chaque image.
+const DETAIL_INTERVAL := 0.25
+var _hero_level: Label
+var _regen_label: Label
+var _stat_values := {}
+var _xp_text: Label
+var _blessings: HFlowContainer
+var _blessings_key := ""
+var _detail_next := 0
 
 @onready var _game_over: Label = $GameOver
 
@@ -86,13 +102,86 @@ func update_stats(health: float, max_health: float, elapsed: float, kills: int) 
 	_health_bar.value = health
 	_health_label.text = "%d / %d" % [ceili(health), int(max_health)]
 	_time_label.text = _format_time(elapsed)
-	_kills_label.text = "Abattus  %d" % kills
+	# Rythme d'abattage, affiché après la première demi-minute (avant, il ne veut rien dire).
+	if elapsed >= 30.0:
+		_kills_label.text = "Abattus  %d   ·   %d / min" % [kills, roundi(kills / (elapsed / 60.0))]
+	else:
+		_kills_label.text = "Abattus  %d" % kills
 
 
 func update_xp(xp: int, needed: int, level: int) -> void:
 	_xp_bar.max_value = needed
 	_xp_bar.value = xp
 	_level_label.text = "Niveau %d" % level
+	_hero_level.text = "Niv. %d" % level
+	_xp_text.text = "%d / %d âmes" % [xp, needed]
+
+
+## Caractéristiques actuelles du héros et bénédictions obtenues (appelé à chaque
+## image, recalculé quatre fois par seconde).
+func update_details(player: Node, weapon: Node, levels: Dictionary) -> void:
+	var now := Time.get_ticks_msec()
+	if now < _detail_next:
+		return
+	_detail_next = now + int(DETAIL_INTERVAL * 1000.0)
+	var rate: float = weapon.fire_rate_multiplier * weapon.skill_rate_mult * weapon.cast_rate_mult
+	var armor := 1.0 - float(player.armor_mult) * float(player.damage_taken_mult)
+	var regen: float = player.health_regen + player.skill_regen
+	_set_stat("damage", "%.1f" % (weapon.damage * weapon.damage_mult))
+	_set_stat("rate", "×%.2f" % rate)
+	_set_stat("crit", "%d %%" % roundi(weapon.crit_chance * 100.0))
+	_set_stat("shots", "%d" % weapon.projectile_count + ("  +%d" % weapon.pierce if weapon.pierce > 0 else ""))
+	_set_stat("armor", "%d %%" % roundi(armor * 100.0))
+	_set_stat("regen", "%.1f/s" % regen)
+	_set_stat("speed", "%.1f" % (player.move_speed * player.speed_multiplier))
+	_set_stat("range", "%d m" % roundi(weapon.attack_range))
+	_regen_label.text = "+%.1f/s" % regen if regen > 0.0 else ""
+	_update_blessings(levels)
+
+
+func _set_stat(id: String, text: String) -> void:
+	var l: Label = _stat_values[id]
+	if l.text != text:
+		l.text = text
+
+
+## Une petite icône par bénédiction obtenue, avec son rang ; reconstruite
+## seulement quand la liste change (nouveau choix au passage de niveau).
+func _update_blessings(levels: Dictionary) -> void:
+	var key := str(levels)
+	if key == _blessings_key:
+		return
+	_blessings_key = key
+	for c in _blessings.get_children():
+		c.queue_free()
+	for id in levels:
+		var rank: int = levels[id]
+		if rank <= 0:
+			continue
+		var cat_id := Upgrades.category(id)
+		var cat: Dictionary = Upgrades.CATEGORIES[cat_id]
+		var icon: Control = UpgradeIcon.new()
+		icon.kind = cat_id
+		icon.color = cat.color
+		icon.custom_minimum_size = Vector2(34, 34)
+		icon.tooltip_text = "%s  (rang %d)" % [_upgrade_name(id), rank]
+		var rank_label := _label(str(rank), 12, BONE)
+		rank_label.add_theme_constant_override("outline_size", 4)
+		icon.add_child(rank_label)
+		rank_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+		rank_label.offset_left = -12
+		rank_label.offset_top = -16
+		rank_label.offset_right = 2
+		rank_label.offset_bottom = 2
+		_blessings.add_child(icon)
+
+
+func _upgrade_name(id: String) -> String:
+	for list in [Upgrades.LIST, Upgrades.DIAMONDS]:
+		for u in list:
+			if u.id == id:
+				return u.name
+	return id
 
 
 func show_game_over(elapsed: float, kills: int, level: int, unlocked: Array = [], zone := 1, ashes: Dictionary = {}) -> void:
@@ -271,20 +360,66 @@ func _frame_style() -> StyleBoxFlat:
 
 
 func _build_top_bar() -> void:
-	# Barre de vie en haut à gauche.
+	# Bloc du héros en haut à gauche : classe et niveau, vie (avec régénération),
+	# puis les caractéristiques actuelles en deux lignes.
+	var panel := PanelContainer.new()
+	var ps := _frame_style()
+	ps.bg_color = Color(0.03, 0.03, 0.03, 0.55)
+	ps.set_border_width_all(1)
+	ps.content_margin_left = 12
+	ps.content_margin_right = 12
+	ps.content_margin_top = 8
+	ps.content_margin_bottom = 10
+	panel.add_theme_stylebox_override("panel", ps)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(panel)
+	panel.position = Vector2(16, 12)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	panel.add_child(box)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	box.add_child(head)
+	_class_label = _label("", 16, GOLD)
+	_class_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_class_label)
+	_hero_level = _label("Niv. 1", 16, BONE)
+	head.add_child(_hero_level)
+
 	_health_bar = ProgressBar.new()
 	_health_bar.show_percentage = false
-	add_child(_health_bar)
-	_health_bar.position = Vector2(24, 18)
-	_health_bar.size = Vector2(460, 30)
+	_health_bar.custom_minimum_size = Vector2(440, 26)
 	_health_bar.add_theme_stylebox_override("background", _frame_style())
 	_health_bar.add_theme_stylebox_override("fill", _bar_style(BLOOD, 1))
-	# Les PV s'écrivent dans la barre elle-même.
-	_health_label = _label("", 17, BONE)
+	box.add_child(_health_bar)
+	# Les PV s'écrivent dans la barre elle-même, la régénération à droite.
+	_health_label = _label("", 16, BONE)
 	_health_bar.add_child(_health_label)
 	_health_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_health_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_health_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_regen_label = _label("", 12, Color(0.6, 0.95, 0.6))
+	_health_bar.add_child(_regen_label)
+	_regen_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_regen_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_regen_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_regen_label.offset_right = -8
+
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 2)
+	box.add_child(grid)
+	for id in STAT_ORDER:
+		var cell := HBoxContainer.new()
+		cell.add_theme_constant_override("separation", 6)
+		cell.custom_minimum_size = Vector2(98, 0)
+		grid.add_child(cell)
+		cell.add_child(_label(STAT_NAMES[id], 12, BONE_DIM))
+		var value := _label("—", 13, BONE)
+		cell.add_child(value)
+		_stat_values[id] = value
 
 	# Temps au centre.
 	_time_label = _label("00:00", 26, BONE)
@@ -329,6 +464,16 @@ func _build_xp_bar() -> void:
 	_level_label.offset_right = 100
 	_level_label.offset_top = -58
 	_level_label.offset_bottom = -32
+
+	# Âmes en chiffres, au-dessus du bout droit de la barre.
+	_xp_text = _label("", 13, SOUL.lerp(BONE, 0.3))
+	add_child(_xp_text)
+	_xp_text.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	_xp_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_xp_text.offset_left = -420
+	_xp_text.offset_right = -200
+	_xp_text.offset_top = -50
+	_xp_text.offset_bottom = -30
 
 
 func _build_levelup_menu() -> void:
@@ -393,10 +538,6 @@ func _build_toast() -> void:
 	_toast.offset_top = 90
 	_toast.offset_bottom = 160
 	_toast.visible = false
-
-	_class_label = _label("", 14, BONE_DIM)
-	add_child(_class_label)
-	_class_label.position = Vector2(26, 66)
 
 
 func _build_pause_menu() -> void:
@@ -584,14 +725,27 @@ func _build_zone_ui() -> void:
 	_boss_bar.add_theme_stylebox_override("background", _frame_style())
 	_boss_bar.add_theme_stylebox_override("fill", _bar_style(Color(0.75, 0.12, 0.08), 1))
 
+	# En bas à gauche : bonus temporaires, puis les bénédictions obtenues (la pile
+	# grandit vers le haut).
+	var corner := VBoxContainer.new()
+	corner.alignment = BoxContainer.ALIGNMENT_END
+	corner.add_theme_constant_override("separation", 6)
+	corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(corner)
+	corner.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	corner.offset_left = 20
+	corner.offset_right = 320
+	corner.offset_top = -200
+	corner.offset_bottom = -40
+	corner.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_buffs_label = _label("", 18, GOLD)
-	add_child(_buffs_label)
-	_buffs_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	_buffs_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	_buffs_label.offset_left = 24
-	_buffs_label.offset_right = 260
-	_buffs_label.offset_top = -110
-	_buffs_label.offset_bottom = -40
+	corner.add_child(_buffs_label)
+	_blessings = HFlowContainer.new()
+	_blessings.add_theme_constant_override("h_separation", 4)
+	_blessings.add_theme_constant_override("v_separation", 4)
+	_blessings.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	corner.add_child(_blessings)
 
 	_pickup_label = _label("", 20, GOLD)
 	add_child(_pickup_label)
@@ -728,6 +882,8 @@ func setup_skills(skills: Array) -> void:
 		_skill_box.offset_right = -24
 		_skill_box.offset_top = -124
 		_skill_box.offset_bottom = -76
+		# Les cases (plus larges avec la recharge en secondes) poussent vers la gauche.
+		_skill_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	for slot in _skill_slots:
 		slot.panel.queue_free()
 	_skill_slots.clear()
@@ -741,9 +897,16 @@ func setup_skills(skills: Array) -> void:
 		box.add_theme_constant_override("separation", 4)
 		panel.add_child(box)
 		var key := InputSetup.action_label(action)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		box.add_child(row)
 		var title := _label("[%s]  %s" % [key, skills[i].name], 15, GOLD)
 		title.tooltip_text = skills[i].desc
-		box.add_child(title)
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(title)
+		# Recharge restante en secondes, ou « Prêt ».
+		var cd := _label("Prêt", 13, SOUL)
+		row.add_child(cd)
 		var bar := ProgressBar.new()
 		bar.show_percentage = false
 		bar.custom_minimum_size = Vector2(0, 8)
@@ -752,7 +915,7 @@ func setup_skills(skills: Array) -> void:
 		bar.add_theme_stylebox_override("fill", _bar_style(skills[i].get("color", GOLD) if skills[i].has("action") else GOLD, 1))
 		box.add_child(bar)
 		_skill_box.add_child(panel)
-		_skill_slots.append({"panel": panel, "title": title, "bar": bar})
+		_skill_slots.append({"panel": panel, "title": title, "bar": bar, "cd": cd})
 
 
 ## `cooldowns` : secondes restantes ; `maxes` : recharge complète.
@@ -764,12 +927,17 @@ func update_skills(cooldowns: Array, maxes: Array) -> void:
 		var value := 1.0 if ready else snappedf(1.0 - left / maxf(maxes[i], 0.01), 0.01)
 		if not is_equal_approx(slot.bar.value, value):
 			slot.bar.value = value
+		# Texte changé seulement au dixième de seconde près (pas à chaque image).
+		var cd_text := "Prêt" if ready else ("%.1f s" % left if left < 10.0 else "%d s" % ceili(left))
+		if slot.cd.text != cd_text:
+			slot.cd.text = cd_text
 		# Couleurs changées seulement quand l'état change : les modifier à chaque
 		# image forçait l'interface à se recalculer.
 		if slot.get("ready") != ready:
 			slot.ready = ready
 			slot.panel.modulate = Color.WHITE if ready else Color(1, 1, 1, 0.6)
 			slot.title.add_theme_color_override("font_color", GOLD if ready else BONE_DIM)
+			slot.cd.add_theme_color_override("font_color", SOUL if ready else BONE)
 
 
 # ---------- grimoire des bénédictions ----------
