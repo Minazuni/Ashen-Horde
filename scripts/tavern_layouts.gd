@@ -138,6 +138,8 @@ const LAYOUTS := {
 			["braises", -2.8, 9.4, 1.6, "Brasero des Braises : difficulté", "braises"],
 			["portail", 0.0, 11.4, 1.8, "Portail des Cendres : partir", "class"],
 		],
+		# Hors de la Taverne : décor visible mais inaccessible (rectangle à laisser libre).
+		"exterior": Rect2(-12, -13, 24, 27),
 		"zones": [
 			["Comptoir · Contrats · Défis", -4.2, -12, 7, -8.6, C_BAR],
 			["Cheminée · Table des compagnons\n(multijoueur)", -9, -8.4, -3.6, -3.6, C_MULTI],
@@ -185,6 +187,8 @@ static func build(id: String, cutaway := false, zones := false) -> Node3D:
 		root.add_child(n)
 	for k in L.get("kit", []):
 		P.kit(root, k[0], Vector3(k[1], 0, k[2]), k[4], k[3])
+	if L.has("exterior") and not zones:
+		root.add_child(exterior(L.exterior))
 	if zones:
 		for z in L.zones:
 			_zone(root, z)
@@ -231,3 +235,92 @@ static func _zone(root: Node3D, z: Array) -> void:
 	lab.position = mi.position + Vector3(0, 0.5, 0)
 	lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(lab)
+
+
+## Alentours de la Taverne, autour du rectangle `keep` (x, z) : sol, route vers le sud,
+## maisons en ruine, arbres morts, tombes, collines au loin. Rien n'y est accessible
+## (marqué « walkable » pour que tavern_hub.gd n'en fasse pas d'obstacles). Une
+## soixantaine d'objets, des modèles partagés et peu de lumières : peu coûteux.
+static func exterior(keep: Rect2) -> Node3D:
+	var n := Node3D.new()
+	n.name = "Exterieur"
+	n.set_meta("walkable", true)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1337
+	var ground := PlaneMesh.new()
+	ground.size = Vector2(180, 180)
+	var gi := MeshInstance3D.new()
+	gi.mesh = ground
+	gi.material_override = P.mat(Color(0.36, 0.31, 0.26))
+	gi.position = Vector3(keep.get_center().x, -0.03, keep.get_center().y)
+	n.add_child(gi)
+	# Route du portail vers le sud, bordée de lanternes et de clôtures.
+	var road_start := keep.end.y
+	P.box(n, Vector3(4.0, 0.06, 70.0), Vector3(0, -0.01, road_start + 35.0), P.STONE_DARK)
+	for i in 5:
+		var z := road_start + 4.0 + i * 9.0
+		P.kit(n, "post_lantern", Vector3(-3.0, 0, z), 1.0, 0)
+		P.kit(n, "fence", Vector3(3.2, 0, z), 1.0, 90)
+		P.kit(n, "fence_broken" if i % 2 else "fence", Vector3(-3.4, 0, z + 4.0), 1.0, 90)
+	# Maisons en ruine (quelques fenêtres encore éclairées).
+	var houses := [[-24, 0, 20], [-20, 22, -10], [22, 20, 15], [26, -4, -25], [-6, -26, 5], [14, -24, 40], [-30, -20, 60]]
+	for h in houses:
+		var house := ruined_house(rng, int(h[0]) % 3 == 0)
+		house.position = Vector3(h[0], 0, h[1])
+		house.rotation_degrees.y = h[2]
+		n.add_child(house)
+	# Arbres morts, tombes, rochers : semés hors du rectangle libre et de la route.
+	var kinds := [["tree_dead_large", 1.2], ["tree_dead_medium", 1.2], ["tree_dead_small", 1.2],
+			["tree_dead_large_decorated", 1.2], ["gravestone", 1.0], ["grave_A_destroyed", 1.0],
+			["gravemarker_A", 1.0], ["gravemarker_B", 1.0]]
+	var placed := 0
+	var tries := 0
+	while placed < 46 and tries < 400:
+		tries += 1
+		var p := Vector2(rng.randf_range(-40, 40), rng.randf_range(-38, 45)) + keep.get_center()
+		if keep.grow(1.5).has_point(p) or (absf(p.x) < 5.0 and p.y > keep.end.y - 1.0):
+			continue
+		var k: Array = kinds[rng.randi() % kinds.size()]
+		P.kit(n, k[0], Vector3(p.x, 0, p.y), k[1] * rng.randf_range(0.8, 1.3), rng.randf_range(0, 360), "wood" if String(k[0]).begins_with("tree") else "prop")
+		placed += 1
+	for i in 14:
+		var a := rng.randf() * TAU
+		var r := rng.randf_range(16, 36)
+		var p := keep.get_center() + Vector2(cos(a), sin(a)) * r
+		if keep.grow(1.5).has_point(p) or (absf(p.x) < 5.0 and p.y > keep.end.y - 1.0):
+			continue
+		var rock := P.ball(n, rng.randf_range(0.5, 1.4), Vector3(p.x, 0, p.y), P.STONE_DARK)
+		rock.scale = Vector3(1.3, 0.6, 1.0)
+		rock.rotation_degrees.y = rng.randf_range(0, 360)
+	# Collines et grands rochers au loin, qui ferment l'horizon.
+	for i in 16:
+		var a := i * TAU / 16.0 + rng.randf_range(-0.1, 0.1)
+		var r := rng.randf_range(58, 72)
+		var hill := P.ball(n, rng.randf_range(12, 20), Vector3(cos(a) * r + keep.get_center().x, -4.0, sin(a) * r + keep.get_center().y), Color(0.24, 0.22, 0.22))
+		hill.scale = Vector3(1.6, rng.randf_range(0.45, 0.8), 1.2)
+	return n
+
+
+## Maison effondrée : murs de pierre ébréchés, poutres, toit à moitié tombé.
+static func ruined_house(rng: RandomNumberGenerator, lit := false) -> Node3D:
+	var n := Node3D.new()
+	n.name = "Ruine"
+	var w := rng.randf_range(5.0, 7.0)
+	var d := rng.randf_range(4.0, 5.5)
+	var hs := [rng.randf_range(1.2, 3.2), rng.randf_range(2.4, 3.4), rng.randf_range(0.6, 2.0), rng.randf_range(2.0, 3.4)]
+	P.box(n, Vector3(w, hs[0], 0.5), Vector3(0, hs[0] * 0.5, -d * 0.5), P.STONE)
+	P.box(n, Vector3(w * 0.55, hs[2], 0.5), Vector3(-w * 0.22, hs[2] * 0.5, d * 0.5), P.STONE)
+	P.box(n, Vector3(0.5, hs[1], d), Vector3(-w * 0.5, hs[1] * 0.5, 0), P.STONE_DARK)
+	P.box(n, Vector3(0.5, hs[3], d), Vector3(w * 0.5, hs[3] * 0.5, 0), P.STONE)
+	# Pignon et toit effondré en biais.
+	P.cyl(n, 0.0, w * 0.45, 2.0, Vector3(0, hs[1] + 1.0, -d * 0.5 + 0.2), P.STONE_DARK, 3, Vector3(90, 0, 0)).scale = Vector3(1, 0.15, 1)
+	P.box(n, Vector3(w * 0.6, 0.18, d * 0.75), Vector3(w * 0.15, 1.2, 0), P.WOOD_DARK, Vector3(0, 0, -24))
+	for i in 3:
+		P.box(n, Vector3(0.2, 0.2, d * 1.1), Vector3(-w * 0.3 + i * w * 0.3, hs[1] * 0.8 - i * 0.6, 0), P.WOOD_DARK, Vector3(rng.randf_range(-15, 15), 0, rng.randf_range(-20, 20)))
+	# Gravats.
+	for i in 4:
+		P.box(n, Vector3.ONE * rng.randf_range(0.3, 0.6), Vector3(rng.randf_range(-w, w) * 0.5, 0.15, rng.randf_range(-d, d) * 0.6), P.STONE_DARK, Vector3(rng.randf_range(0, 40), rng.randf_range(0, 90), 0))
+	if lit:
+		P.box(n, Vector3(0.6, 0.6, 0.1), Vector3(w * 0.15, 1.6, -d * 0.5 + 0.28), Color(1, 0.6, 0.25), Vector3.ZERO, Color(1.0, 0.55, 0.2, 1.0))
+		P.light(n, Vector3(w * 0.15, 1.6, -d * 0.5 + 1.0), Color(1.0, 0.55, 0.25), 1.5, 5.0)
+	return n

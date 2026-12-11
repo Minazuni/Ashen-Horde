@@ -1767,6 +1767,12 @@ func _run_tavern_test() -> void:
 	Input.action_release("move_back")
 	await get_tree().create_timer(0.2).timeout
 	print("TAVERN portal z=%.2f prompt '%s'" % [_hub.hero.position.z, _tavern_prompt.text])
+	_hub._dist = 18.0
+	await get_tree().create_timer(1.0).timeout
+	_save_screenshot("tavern_exterieur.png")
+	print("TAVERN fps=%d draw_calls=%d" % [Engine.get_frames_per_second(),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
+	_hub._dist = 12.0
 	_hub.hero.position = Vector3(-4.6, 0, 6.6)
 	await get_tree().create_timer(0.6).timeout
 	print("TAVERN prompt '%s'" % _tavern_prompt.text)

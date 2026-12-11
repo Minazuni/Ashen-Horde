@@ -36,8 +36,20 @@ func _ready() -> void:
 	_stations = L.get("stations", [])
 	_collect_obstacles(world)
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.03, 0.03, 0.04)
+	# Nuit brumeuse : ciel sombre, brouillard qui noie les alentours au loin.
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.03, 0.035, 0.06)
+	sky_mat.sky_horizon_color = Color(0.13, 0.12, 0.15)
+	sky_mat.ground_horizon_color = Color(0.1, 0.09, 0.1)
+	sky_mat.ground_bottom_color = Color(0.03, 0.03, 0.04)
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.11, 0.11, 0.15)
+	env.fog_density = 0.018
+	env.fog_sky_affect = 0.6
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.55, 0.48, 0.45)
 	env.ambient_light_energy = 0.55
