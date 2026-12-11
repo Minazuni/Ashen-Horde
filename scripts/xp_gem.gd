@@ -60,6 +60,7 @@ func _physics_process(delta: float) -> void:
 			_player.add_xp(value)
 			if _player.get("soul_lantern"):
 				_player.heal(0.2)
+			_check_drowned_lantern()
 			Sound.play("gem")
 			queue_free()
 
@@ -67,3 +68,22 @@ func _physics_process(delta: float) -> void:
 ## Aimant : la gemme file vers le joueur où qu'elle soit.
 func attract() -> void:
 	_attracted = true
+
+
+## Lanterne des noyés : chaque âme ramassée charge la lanterne du joueur.
+func _check_drowned_lantern() -> void:
+	var main: Node = get_tree().current_scene
+	if main.get("drowned_lantern"):
+		main.lantern_charge += 1
+		if main.lantern_charge >= 60:
+			main.lantern_charge = 0
+			var weapon: Node = main._weapon
+			var saved_element: String = weapon.element
+			weapon.element = "chaos"
+			var dirs := PackedVector3Array()
+			for i in 12:
+				dirs.append(Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 12.0))
+			weapon.fire_volley(dirs)
+			weapon.element = saved_element
+			if main.get("mythic_trace"):
+				main.mythic_fired_once("drowned_lantern")

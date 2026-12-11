@@ -55,10 +55,16 @@ var _cosmetic := PackedByteArray()
 var _crit := PackedByteArray()
 ## Légendaire Cœur de magma : crée une flaque à la fin (au plus une par projectile).
 var _magma := PackedByteArray()
+## Cœur du Bastion : bonus de dégâts si la cible brûle (mythique).
+var _heart_bonus := PackedByteArray()
+## Marque si le projectile est un rebond (ne rebondit plus).
+var _rebounded := PackedByteArray()
 ## Fusion Tempête d'acier : rang (-1 = inactive).
 static var steel_storm_rank := -1
 ## Phylactère : appelé avec la position quand un projectile tue (arme du joueur local).
 var on_kill := Callable()
+## Appelé après chaque dégât non cosmétique : (enemy, pos, index_projectile).
+var on_hit := Callable()
 ## Ennemis déjà touchés (projectiles perforants seulement), et cible du guidage.
 var _hits: Array = []
 var _targets: Array = []
@@ -153,7 +159,8 @@ func _orient(look_i: int, dir: Vector3, angle: float) -> Basis:
 ## Lance un projectile. `cosmetic` : tir d'un allié rejoué pour l'image (aucun dégât).
 func spawn(origin: Vector3, direction: Vector3, look: int, speed: float, damage: float,
 		pierce: int, knockback: float, homing := 0.0, spin := 0.0, cosmetic := false,
-		lifetime := 2.0, is_crit := false, element := "", magma := false) -> void:
+		lifetime := 2.0, is_crit := false, element := "", magma := false,
+		heart_bonus := false, rebounded := false) -> void:
 	_pos.append(origin)
 	_dir.append(direction.normalized())
 	_speed.append(speed)
@@ -171,6 +178,8 @@ func spawn(origin: Vector3, direction: Vector3, look: int, speed: float, damage:
 	_cosmetic.append(1 if cosmetic else 0)
 	_crit.append(1 if is_crit else 0)
 	_magma.append(1 if magma else 0)
+	_heart_bonus.append(1 if heart_bonus else 0)
+	_rebounded.append(1 if rebounded else 0)
 	_elem.append(Elements.element_code(element))
 	_hits.append(null)
 	_targets.append(null)
@@ -196,6 +205,8 @@ func _remove(i: int) -> void:
 		_cosmetic[i] = _cosmetic[last]
 		_crit[i] = _crit[last]
 		_magma[i] = _magma[last]
+		_heart_bonus[i] = _heart_bonus[last]
+		_rebounded[i] = _rebounded[last]
 		_elem[i] = _elem[last]
 		_hits[i] = _hits[last]
 		_targets[i] = _targets[last]
@@ -217,6 +228,8 @@ func _remove(i: int) -> void:
 	_cosmetic.resize(last)
 	_crit.resize(last)
 	_magma.resize(last)
+	_heart_bonus.resize(last)
+	_rebounded.resize(last)
 	_elem.resize(last)
 	_hits.resize(last)
 	_targets.resize(last)
@@ -331,9 +344,34 @@ func _collide(i: int, pos: Vector3) -> bool:
 		if hits != null and e in hits:
 			continue
 		if _cosmetic[i] == 0:
-			e.take_damage(_damage[i], _dir[i] * _knock[i], Elements.element_from_code(int(_elem[i])), _crit[i] == 1)
+			var dmg := _damage[i]
+			if _heart_bonus[i] == 1 and e.status_burn_time > 0.0:
+				dmg *= 1.5
+			e.take_damage(dmg, _dir[i] * _knock[i], Elements.element_from_code(int(_elem[i])), _crit[i] == 1)
+			if on_hit.is_valid():
+				on_hit.call(e, pos, i)
 			if on_kill.is_valid() and e.health <= 0.0:
-				on_kill.call(pos)
+				on_kill.call(e, pos)
+			# Rebond du Cœur du Bastion : une fois, vers l'ennemi le plus proche.
+			if _heart_bonus[i] == 1 and _rebounded[i] == 0 and not _cosmetic[i]:
+				var nearest: Node3D = null
+				var best_d := 8.0 * 8.0
+				for idx2 in _e_nodes.size():
+					var other = _e_nodes[idx2]
+					if other == e or not is_instance_valid(other) or other.health <= 0.0:
+						continue
+					var d2 := pos.distance_squared_to(other.global_position)
+					if d2 < best_d:
+						best_d = d2
+						nearest = other
+				if nearest:
+					var scene_root := get_tree().current_scene
+					if scene_root.get("mythic_trace"):
+						scene_root.mythic_fired_once("bastion_heart")
+					var dir_to := (nearest.global_position + Vector3.UP * 0.7 - pos).normalized()
+					spawn(pos + dir_to * 0.4, dir_to, _look[i], _speed[i], _damage[i], 0,
+						_knock[i], 0.0, _spin[i], false, 2.0, _crit[i] == 1,
+						Elements.element_from_code(int(_elem[i])), false, false, true)
 		if _pierce[i] <= 0:
 			_maybe_spawn_magma(i)
 			return true

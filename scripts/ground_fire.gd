@@ -52,6 +52,7 @@ func _ready() -> void:
 
 	multimesh.mesh = quad
 	_mmi.multimesh = multimesh
+	add_to_group("ground_fire")
 
 
 func add(pos: Vector3, radius: float, duration: float, tick_damage: float, element := "fire", visual_only := false) -> void:
@@ -140,3 +141,13 @@ func _pool_transform(i: int) -> Transform3D:
 	var radius := _radii[i]
 	var basis := Basis(Vector3.RIGHT, -PI / 2.0) * Basis.from_scale(Vector3(radius, radius, 1.0))
 	return Transform3D(basis, pos)
+
+
+## Vrai si une flaque de glace active couvre la position `pos`.
+func has_ice_pool(pos: Vector3) -> bool:
+	for i in _positions.size():
+		if _visual_only[i]:
+			continue
+		if _elements[i] == "ice" and pos.distance_to(_positions[i]) <= _radii[i]:
+			return true
+	return false

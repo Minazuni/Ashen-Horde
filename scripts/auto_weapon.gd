@@ -13,6 +13,8 @@ extends Node3D
 ## - soul     : âmes magiques lentes qui poursuivent les ennemis.
 
 const ModelStyle := preload("res://scripts/model_style.gd")
+const Explosion := preload("res://scripts/explosion.gd")
+const GroundFire := preload("res://scripts/ground_fire.gd")
 const KIT := "res://assets/models/kaykit/"
 ## Réglages des armes à distance. scene : modèle du projectile (null = braise),
 ## scale : taille du modèle, spin : rotation en tours/s, anim : geste du personnage.
@@ -73,6 +75,28 @@ var boomerang := false
 var twin_blades := false
 var thirst := false
 var phylactery := false
+## Mythiques : drapeaux posés par scripts/mythics.gd.
+var dawn_ash := false
+var tomb_guard := false
+var queen_sting := false
+var pestilence := false
+var bastion_heart := false
+var headsman_cleaver := false
+var winter_axe := false
+var void_fangs := false
+var scarab_needles := false
+var charnel_scythe := false
+var abyss_blade := false
+var lich_phylactery := false
+## Référence à la scène principale pour les règles qui en ont besoin.
+var main_node: Node
+## Bonus de dégâts du Casque de crânes (mis à jour par main.gd).
+var combo_damage_bonus := 0.0
+## Nuages de peste actifs (au plus 4) : position et heure de fin.
+var _pestilence_clouds: Array = []
+## Jetons pour les âmes bonus de la Phylactère de la Liche (max 6 par seconde).
+var _lich_bonus_tokens := 6
+var _lich_bonus_replenish := 0.0
 var _queued := false
 
 var _timer := 0.0
@@ -89,6 +113,10 @@ var _shot_count := 0
 
 func _physics_process(delta: float) -> void:
 	_timer -= delta
+	_lich_bonus_replenish += delta
+	if _lich_bonus_replenish >= 1.0:
+		_lich_bonus_replenish -= 1.0
+		_lich_bonus_tokens = 6
 	if manual:
 		_manual_tick()
 		return
@@ -174,17 +202,37 @@ func _boomerang_return(origin: Vector3, dirs: PackedVector3Array) -> void:
 		if length < 0.5:
 			continue
 		var d := back / length
+		var return_element := "fire" if headsman_cleaver else element
+		if headsman_cleaver and main_node and main_node.get("mythic_trace"):
+			main_node.mythic_fired_once("headsman_cleaver")
 		system.spawn(e, d, _look_for(system, cfg), cfg.speed, hit_damage(), pierce,
 			cfg.get("knockback", BASE_KNOCKBACK) * knockback_mult, 0.0, cfg.get("spin", 0.0),
-			false, length / float(cfg.speed), last_hit_crit, element, false)
+			false, length / float(cfg.speed), last_hit_crit, return_element, false,
+			false, false)
 		if Net.game:
 			Net.game.send_fx("volley", [e, PackedVector3Array([d]), style])
 
 
-## Phylactère : une âme qui tue a 25 % de chances d'en relâcher une nouvelle.
-func on_projectile_kill(pos: Vector3) -> void:
+## Phylactère (légendaire ou mythique) : une âme qui tue peut en relâcher une nouvelle.
+## `enemy` est l'ennemi tué, `pos` la position de la mort.
+func on_projectile_kill(enemy: Node3D, pos: Vector3) -> void:
+	# Phylactère de la Liche : 100 % si l'ennemi était gelé, limité à 6 par seconde.
+	if lich_phylactery and enemy.status_frozen:
+		if _lich_bonus_tokens > 0:
+			_lich_bonus_tokens -= 1
+			_spawn_bonus_soul(pos)
+			if main_node and main_node.get("mythic_trace"):
+				main_node.mythic_fired_once("lich_phylactery")
+	# Phylactère légendaire : 25 % de chance.
 	if not phylactery or randf() >= 0.25:
 		return
+	_spawn_bonus_soul(pos)
+	if main_node and main_node.get("mythic_trace"):
+		main_node.mythic_fired_once("phylactery")
+
+
+## Crée une âme bonus vers l'ennemi le plus proche (commun aux deux phylactères).
+func _spawn_bonus_soul(pos: Vector3) -> void:
 	var best: Node3D = null
 	var best_d := attack_range * attack_range
 	for e in get_tree().get_nodes_in_group("enemies"):
@@ -201,6 +249,69 @@ func on_projectile_kill(pos: Vector3) -> void:
 	_spawn_projectile(origin, d, false)
 	if Net.game:
 		Net.game.send_fx("volley", [origin, PackedVector3Array([d]), style])
+
+
+## Appelé par le système de projectiles après chaque dégât non cosmétique.
+func on_projectile_hit(enemy: Node3D, pos: Vector3, _proj_index: int) -> void:
+	if not is_instance_valid(enemy):
+		return
+	# Reine des piqûres : gel au 3e carreau sur la même cible.
+	if queen_sting and style == "crossbow" and not enemy.get("puppet"):
+		var hits: int = int(enemy.get_meta("queen_sting_hits", 0)) + 1
+		if hits >= 3:
+			enemy.set_meta("queen_sting_hits", 0)
+			enemy.status_frost = 0
+			enemy.status_frozen = true
+			enemy.status_frozen_time = 1.0
+			if main_node and main_node.get("mythic_trace"):
+				main_node.mythic_fired_once("queen_sting")
+		else:
+			enemy.set_meta("queen_sting_hits", hits)
+	# Pestilence : nuage de poison à l'impact.
+	if pestilence and style == "crossbow":
+		# Supprime les nuages expirés (durée 2 s).
+		while not _pestilence_clouds.is_empty() and _pestilence_clouds[0].time < Time.get_ticks_msec() / 1000.0:
+			_pestilence_clouds.pop_front()
+		if _pestilence_clouds.size() < 4:
+			_pestilence_clouds.append({"pos": pos, "time": Time.get_ticks_msec() / 1000.0 + 2.0})
+			GroundFire.get_for(get_tree().current_scene).add(pos, 1.8, 2.0, 0.4 * hit_damage(), "poison")
+			if main_node and main_node.get("mythic_trace"):
+				main_node.mythic_fired_once("pestilence")
+	# Crocs du vide : traversent tout et infligent 1 charge de Fêlure.
+	if void_fangs and style == "knives" and not enemy.get("puppet"):
+		enemy.status_crack = mini(enemy.status_crack + 1, 5)
+		enemy.status_crack_time = 4.0
+		if main_node and main_node.get("mythic_trace"):
+			main_node.mythic_fired_once("void_fangs")
+	# Aiguilles de scarabée : 2 charges de poison, explosion à 10.
+	if scarab_needles and style == "knives" and not enemy.get("puppet"):
+		enemy.status_poison_charges += 2
+		if enemy.status_poison_charges >= 10:
+			enemy.status_poison_charges = 0
+			_posion_burst(enemy.global_position)
+			if main_node and main_node.get("mythic_trace"):
+				main_node.mythic_fired_once("scarab_needles")
+
+
+## Explosion de poison de l'ennemi (Aiguilles de scarabée).
+func _posion_burst(pos: Vector3) -> void:
+	GroundFire.get_for(get_tree().current_scene).add(pos, 2.5, 3.0, 0.5 * hit_damage(), "poison")
+
+
+## Explosion d'Aube-de-Cendre : dégâts de feu dans 3 m autour d'un ennemi tué.
+func _explode_dawn_ash(pos: Vector3) -> void:
+	var dmg := hit_damage() * 1.5
+	var fx := Explosion.new()
+	fx.radius = 3.0
+	fx.color = Color(1.0, 0.4, 0.1)
+	fx.height_ratio = 0.3
+	fx.opacity = 0.45
+	fx.position = pos
+	get_tree().current_scene.add_child(fx)
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		if is_instance_valid(enemy) and enemy.health > 0.0 and enemy.global_position.distance_to(pos) <= 3.0:
+			var push = enemy.global_position - pos
+			enemy.take_damage(dmg, push.normalized() * 6.0, "fire")
 
 
 ## Tir d'un allié rejoué chez soi : même image, aucun dégât.
@@ -224,7 +335,8 @@ func _spawn_projectile(origin: Vector3, direction: Vector3, cosmetic: bool) -> v
 		dmg, pierce, cfg.get("knockback", BASE_KNOCKBACK) * knockback_mult,
 		cfg.get("homing", 0.0), cfg.get("spin", 0.0), cosmetic,
 		minf(BASE_LIFETIME, (attack_range + 4.0) / cfg.speed) if cosmetic else BASE_LIFETIME,
-		is_crit, element, magma_heart and not cosmetic)
+		is_crit, element, magma_heart and not cosmetic,
+		bastion_heart and style == "orb" and not cosmetic, false)
 
 
 ## Apparence des projectiles de cette arme (modèle 3D ou braise), créée une fois.
@@ -308,7 +420,30 @@ func _swing_at(dir: Vector3) -> void:
 		var n := d / dist if dist > 0.01 else dir
 		if arc < TAU - 0.01 and n.dot(dir) < cos_half:
 			continue
-		enemy.take_damage(hit_damage(), n * (14.0 if style == "greatsword" else 9.0) * knockback_mult, element)
+		var had_burn = enemy.status_burn_time > 0.0
+		var dmg := hit_damage()
+		if tomb_guard and enemy.status_frozen:
+			dmg *= 1.3
+			if main_node and main_node.get("mythic_trace"):
+				main_node.mythic_fired_once("tomb_guard")
+		var elem := element
+		if abyss_blade and get_parent().health < get_parent().max_health * 0.5:
+			elem = ""
+		enemy.take_damage(dmg, n * (14.0 if style == "greatsword" else 9.0) * knockback_mult, elem)
+		# Effets post-coup
+		if dawn_ash and had_burn and enemy.health <= 0.0 and not enemy.get("puppet"):
+			_explode_dawn_ash(enemy.global_position)
+			if main_node and main_node.get("mythic_trace"):
+				main_node.mythic_fired_once("dawn_ash")
+		if charnel_scythe and style == "greatsword" and enemy.health <= 0.0 and not enemy.get("puppet"):
+			var poison_charges: int = enemy.status_poison_charges
+			(get_parent() as CharacterBody3D).heal(float(poison_charges))
+			if main_node and main_node.get("mythic_trace"):
+				main_node.mythic_fired_once("charnel_scythe")
+		if abyss_blade and elem == "" and enemy.health > 0.0 and not enemy.get("puppet"):
+			enemy._apply_status("chaos", dmg)
+			if main_node and main_node.get("mythic_trace"):
+				main_node.mythic_fired_once("abyss_blade")
 		hit_count += 1
 	# Espadon de la soif : un coup qui touche 5 ennemis rend 3 % des PV max.
 	if thirst and hit_count >= 5:
@@ -378,6 +513,8 @@ func _slash_fx(origin: Vector3, dir: Vector3, reach: float, arc: float) -> void:
 		(slash.get_meta("tween") as Tween).kill()
 	slash.mesh = _arc_meshes[key]
 	mat.albedo_color = Color(color.lerp(Color.WHITE, 0.4), 0.6)
+	if abyss_blade and get_parent().health < get_parent().max_health * 0.5:
+		mat.albedo_color = Color(0.8, 0.4, 0.9, 0.6)
 	slash.visible = true
 	slash.global_position = origin + Vector3.UP * 1.0
 	var yaw := atan2(-dir.x, -dir.z)
@@ -436,9 +573,13 @@ func _find_nearest_enemies(count: int, max_range: float) -> Array:
 
 ## Dégâts d'un coup : multipliés par crit_mult en cas de coup critique.
 func hit_damage() -> float:
-	var d := damage * damage_mult
+	var d := damage * damage_mult * (1.0 + combo_damage_bonus)
 	var crit := crit_chance > 0.0 and randf() < crit_chance
 	last_hit_crit = crit
+	if crit and main_node and main_node.get("skull_crown"):
+		main_node._combo_timer = 10.0
+		if main_node.get("mythic_trace"):
+			main_node.mythic_fired_once("skull_crown")
 	return d * crit_mult if crit else d
 
 

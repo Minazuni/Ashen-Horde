@@ -75,6 +75,15 @@ var _fusions_taken: Array = []
 var _last_fusion_level := -1  # tranche de 10 niveaux de la dernière fusion
 ## Test automatique : fusion appliquée et vérifiée.
 var _fusion_smoke_ok := false
+## Traces pour les règles de mythiques (--mythic-trace).
+var mythic_trace := false
+var _mythic_fired := {}
+var source_ring := false
+var skull_crown := false
+var dawn_hourglass := false
+var _hourglass_timer := 30.0
+var drowned_lantern := false
+var lantern_charge := 0
 
 @onready var _player: CharacterBody3D = $Player
 @onready var _weapon: Node3D = $Player/AutoWeapon
@@ -104,6 +113,8 @@ func _ready() -> void:
 	_equipment.used.connect(func() -> void: _item_used = true)
 	GameData.begin_run()
 	Upgrades.mythic_bonus = {}
+	_mythic_fired.clear()
+	mythic_trace = "--mythic-trace" in OS.get_cmdline_user_args()
 	Legendaries.reset()
 	# Tests : --class=<id> force la classe (ex. --late --class=pyro).
 	var forced := Bench.arg_value("class", "")
@@ -130,6 +141,11 @@ func _ready() -> void:
 			GameData.selected_class = str(mdef.get("cls", ""))
 			break
 	_apply_class(GameData.get_class_data(GameData.selected_class))
+	_weapon.main_node = self
+	var proj_sys: Node = get_tree().get_first_node_in_group("projectile_system")
+	if proj_sys:
+		proj_sys.on_hit = _weapon.on_projectile_hit
+		proj_sys.on_kill = _weapon.on_projectile_kill
 	Elements.damage_bonus = {}
 	Elements.pen = {}
 	_apply_gear()
@@ -293,6 +309,15 @@ func _apply_mythic_rules(mdef: Dictionary) -> void:
 		Upgrades.mythic_bonus[aug_id] = int(Upgrades.mythic_bonus.get(aug_id, 0)) + ranks
 	if str(mdef.get("slot", "")) == "weapon" and str(mdef.get("element", "")) != "":
 		_weapon.element = str(mdef.get("element", ""))
+	var rule_id: String = str(mdef.get("id", ""))
+	if rule_id != "":
+		Mythics.apply_rule(rule_id, self)
+		if mythic_trace:
+			print("MYTHIC rule %s" % rule_id)
+		if rule_id == "source_ring":
+			for el in Elements.IDS:
+				Elements.pen[el] = float(Elements.pen.get(el, 0.0)) + 15.0
+			_zones.zone_changed.connect(_on_zone_changed_for_source_ring)
 	if OS.get_cmdline_user_args().is_empty():
 		_hud.show_toast("Mythique : %s" % mdef.get("name", ""))
 
@@ -373,6 +398,27 @@ func _process(delta: float) -> void:
 		if _combo_timer <= 0.0:
 			combo = 0
 			_hud.update_combo(0)
+	if skull_crown:
+		_weapon.combo_damage_bonus = minf(combo / 10.0 * 0.01, 0.5)
+	else:
+		_weapon.combo_damage_bonus = 0.0
+	if dawn_hourglass and not _run_over:
+		_hourglass_timer -= delta
+		if _hourglass_timer <= 0.0:
+			_hourglass_timer = 30.0
+			_skills._slow(_player.global_position, 9999.0, 0.3, 3.0)
+			var fx := Explosion.new()
+			fx.radius = 10.0
+			fx.color = Color(0.6, 0.8, 1.0)
+			fx.height_ratio = 0.05
+			fx.opacity = 0.2
+			fx.soft = true
+			fx.position = _player.global_position
+			add_child(fx)
+			if mythic_trace:
+				mythic_fired_once("dawn_hourglass")
+			elif OS.get_cmdline_user_args().is_empty():
+				_hud.show_toast("Sablier de l'aube : le temps ralentit")
 	# Défis accomplis en cours de partie : on prévient tout de suite.
 	_challenge_timer -= delta
 	if _challenge_timer <= 0.0 and not _run_over:
@@ -997,7 +1043,7 @@ func _smoke_test_zones() -> void:
 	var lantern_gem: Node3D = preload("res://scenes/xp_gem.tscn").instantiate()
 	lantern_gem.position = _player.global_position
 	add_child(lantern_gem)
-	await get_tree().create_timer(0.6).timeout
+	await get_tree().create_timer(1.5).timeout
 	legendary_ok = legendary_ok and _player.health > hp_before_heal
 	_player._invulnerable_time = saved_invuln
 	var enemy_for_pool = _spawner.spawn_at(_player.global_position + Vector3.FORWARD * 3.0)
@@ -1160,6 +1206,11 @@ func _on_player_hurt(amount: float) -> void:
 func _run_stress_test() -> void:
 	_player._invulnerable_time = 9999.0
 	_spawner.elapsed = 900.0
+	# --mythic-drive : ennemis faibles et conditions forcées pour vérifier les règles.
+	if "--mythic-drive" in OS.get_cmdline_user_args():
+		if not "--mythic-tough" in OS.get_cmdline_user_args():
+			_spawner.elapsed = 60.0
+		_drive_mythic_rules()
 	var samples: Array[float] = []
 	for i in 7:
 		await get_tree().create_timer(2.0).timeout
@@ -1381,6 +1432,58 @@ func _on_player_revived() -> void:
 			var push: Vector3 = enemy.global_position - center
 			enemy.take_damage(_weapon.damage * 5.0, push.normalized() * 22.0)
 	_hud.show_toast("Cendres du phénix\nTu renais !")
+
+
+## Test : force les conditions des règles de mythiques (compétences, dash, PV bas,
+## changement de zone, sablier, lanterne) pendant un test de charge.
+func _drive_mythic_rules() -> void:
+	for t in 14:
+		await get_tree().create_timer(1.0).timeout
+		for i in _skills.cooldowns.size():
+			_skills.cooldowns[i] = 0.0
+			_skills.use(i)
+		Input.action_press("dash")
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		Input.action_release("dash")
+		_player.dash_left = maxi(_player.dash_left, 1)
+		if t == 3:
+			_player.health = _player.max_health * 0.4
+			_hourglass_timer = 0.05
+			lantern_charge = 59
+		if t == 5:
+			_zones.zone_changed.emit(2)
+		# Aube-de-Cendre : un ennemi en feu, presque mort, frappé à l'épée.
+		if _weapon.is_melee():
+			var near: Array = _weapon._find_nearest_enemies(1, 30.0)
+			if not near.is_empty():
+				var target: Node3D = near[0]
+				target.global_position = _player.global_position + Vector3.FORWARD * 1.2
+				target.status_burn_time = 2.0
+				target.health = 0.01
+				_weapon._swing_at(Vector3.FORWARD)
+
+
+## Trace une règle de mythique la première fois qu'elle se déclenche (--mythic-trace).
+func mythic_fired_once(id: String) -> void:
+	if not _mythic_fired.has(id):
+		_mythic_fired[id] = true
+		print("MYTHIC fired %s" % id)
+
+
+## Changement de zone pour l'Anneau de la Source : l'élément de l'arme tourne.
+func _on_zone_changed_for_source_ring(_zone: int) -> void:
+	var cycle: Array[String] = ["fire", "ice", "poison", "chaos"]
+	var current: String = _weapon.element
+	var idx := cycle.find(current)
+	if idx < 0:
+		idx = 0
+	var next := cycle[(idx + 1) % cycle.size()]
+	_weapon.element = next
+	if OS.get_cmdline_user_args().is_empty() and not _smoke_test:
+		_hud.show_toast("Anneau de la Source : %s" % Elements.NAMES[next])
+	if mythic_trace:
+		mythic_fired_once("source_ring")
 
 
 ## Test multijoueur, une fois la partie lancée sur les deux fenêtres.

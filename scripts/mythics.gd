@@ -125,3 +125,37 @@ static func can_craft(def: Dictionary, resources: Dictionary) -> bool:
 		if owned < required:
 			return false
 	return true
+
+
+## Applique la règle propre du mythique `id` sur les nœuds du jeu.
+## Chaque règle pose un drapeau ou une valeur sur l'arme, le joueur, les compétences
+## ou la scène principale ; les effets sont ensuite gérés dans les scripts concernés.
+static func apply_rule(id: String, main: Node) -> void:
+	match id:
+		"dawn_ash": main._weapon.dawn_ash = true
+		"tomb_guard": main._weapon.tomb_guard = true
+		"queen_sting": main._weapon.queen_sting = true
+		"pestilence": main._weapon.pestilence = true
+		"bastion_heart": main._weapon.bastion_heart = true
+		"black_star": main._skills.black_star = true
+		"headsman_cleaver":
+			main._weapon.headsman_cleaver = true
+			main._weapon.boomerang = true
+		"winter_axe": main._weapon.winter_axe = true
+		"void_fangs":
+			main._weapon.void_fangs = true
+			main._weapon.pierce = 99
+		"scarab_needles": main._weapon.scarab_needles = true
+		"charnel_scythe": main._weapon.charnel_scythe = true
+		"abyss_blade": main._weapon.abyss_blade = true
+		"lich_phylactery": main._weapon.lich_phylactery = true
+		"drowned_lantern":
+			main.drowned_lantern = true
+			main.lantern_charge = 0
+		"source_ring": main.source_ring = true
+		"skull_crown": main.skull_crown = true
+		"nameless_shroud": main._player.nameless_shroud = true
+		"gallows_soles": main._player.gallows_soles = true
+		"dawn_hourglass":
+			main.dawn_hourglass = true
+			main._hourglass_timer = 30.0

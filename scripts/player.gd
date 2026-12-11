@@ -48,6 +48,8 @@ var speed_multiplier := 1.0
 ## Légendaires : drapeaux posés par scripts/legendaries.gd.
 var hanged_boots := false
 var soul_lantern := false
+var nameless_shroud := false
+var gallows_soles := false
 ## Bonus des compétences (distincts des objets ramassés, qui ont leurs propres valeurs).
 var skill_speed_mult := 1.0
 ## Part des dégâts réellement subis (Peau de fer : 0,3).
@@ -83,6 +85,7 @@ var _dash_dir := Vector3.ZERO
 var _invulnerable_time := 0.0
 var _ghost_timer := 0.0
 var _dash_hits: Array = []
+var _shroud_overlay: Material = null
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
@@ -160,6 +163,11 @@ func _physics_process(delta: float) -> void:
 func take_damage(amount: float) -> void:
 	if is_dead or is_invulnerable():
 		return
+	# Hache d'hiver : dans une zone de givre, les dégâts sont réduits de 20 %.
+	var gf := get_tree().get_first_node_in_group("ground_fire") as Node3D
+	if gf and gf.has_method("has_ice_pool"):
+		if gf.has_ice_pool(global_position):
+			amount *= 0.8
 	amount *= damage_taken_mult * armor_mult
 	if _bastion_buff > 0.0:
 		amount *= 0.6
@@ -335,6 +343,15 @@ func _update_dash(delta: float, direction: Vector3) -> void:
 		_visual.rotation.y = atan2(-_dash_dir.x, -_dash_dir.z)
 		_ghost_timer = 0.0
 		_dash_hits.clear()
+		if nameless_shroud:
+			_invulnerable_time = maxf(_invulnerable_time, 1.0)
+			_shroud_start()
+			for enemy in get_tree().get_nodes_in_group("enemies"):
+				if is_instance_valid(enemy) and enemy.global_position.distance_to(global_position) <= 6.0 and not enemy.get("puppet"):
+					enemy.status_crack = mini(enemy.status_crack + 2, 5)
+					enemy.status_crack_time = 4.0
+			if get_tree().current_scene.get("mythic_trace"):
+				get_tree().current_scene.mythic_fired_once("nameless_shroud")
 		if faux_rank >= 0:
 			_spawn_scythe()
 		_dash_travelled = 0.0
@@ -348,6 +365,13 @@ func _update_dash(delta: float, direction: Vector3) -> void:
 			while _dash_travelled >= 1.2:
 				_dash_travelled -= 1.2
 				GroundFire.get_for(get_tree().current_scene).add(global_position, 1.3, 2.0, 0.5 * $AutoWeapon.damage, "fire")
+		if gallows_soles:
+			while _dash_travelled >= 1.5:
+				_dash_travelled -= 1.5
+				var fire_damage = 0.75 * $AutoWeapon.hit_damage()
+				GroundFire.get_for(get_tree().current_scene).add(global_position, 1.2, 3.0, fire_damage, "fire")
+				if get_tree().current_scene.get("mythic_trace"):
+					get_tree().current_scene.mythic_fired_once("gallows_soles")
 		_ghost_timer -= delta
 		if _ghost_timer <= 0.0:
 			_ghost_timer = dash_duration / 4.0
@@ -374,6 +398,27 @@ func _spawn_ghost() -> void:
 	var tween := ghost.create_tween()
 	tween.tween_property(mat, "albedo_color:a", 0.0, 0.3)
 	tween.tween_callback(ghost.queue_free)
+
+
+## Activer la semi-transparence du Linceul de l'Innommé (1 s).
+func _shroud_start() -> void:
+	if _shroud_overlay == null:
+		_shroud_overlay = StandardMaterial3D.new()
+		_shroud_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_shroud_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_shroud_overlay.albedo_color = Color(1, 1, 1, 0.5)
+	for mi in _model.find_children("*", "MeshInstance3D", true, false):
+		mi.material_overlay = _shroud_overlay
+	get_tree().create_timer(1.0, false).timeout.connect(_clear_shroud)
+
+
+func _clear_shroud() -> void:
+	if not is_inside_tree():
+		return
+	for mi in _model.find_children("*", "MeshInstance3D", true, false):
+		if is_instance_valid(mi) and mi.material_overlay == _shroud_overlay:
+			mi.material_overlay = null
+	_shroud_overlay = null
 
 
 ## Faux d'ombre : une lame tournoyante laissée au départ du dash, 2 s.

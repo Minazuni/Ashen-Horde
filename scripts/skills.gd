@@ -8,6 +8,8 @@ signal used(index: int)
 
 const Explosion := preload("res://scripts/explosion.gd")
 const SOFT_AURA := preload("res://shaders/soft_aura.gdshader")
+const GroundFire := preload("res://scripts/ground_fire.gd")
+const ChaosWell := preload("res://scripts/chaos_well.gd")
 
 ## Compétences de chaque classe : deux emplacements (E puis R), chacun avec deux
 ## variantes au choix (choisies sur l'écran des classes). cooldown : recharge en secondes.
@@ -148,6 +150,9 @@ var ritual := false
 var twin := false
 var _haste_token := 0
 var _haste_remaining := 0.0
+## Mythiques : drapeaux posés par les règles.
+var black_star := false
+var winter_axe := false
 ## Fusions : rangs (choir, rituel noir, ferveur infinie).
 var choir_rank := -1
 var black_ritual_rank := -1
@@ -347,6 +352,15 @@ func _whirlwind() -> void:
 func _bulwark() -> void:
 	_player._invulnerable_time = maxf(_player._invulnerable_time, 3.0)
 	_hit_radius(_player.global_position, 6.0, _dmg(), 22.0)
+	if _weapon.tomb_guard:
+		for enemy in get_tree().get_nodes_in_group("enemies"):
+			if is_instance_valid(enemy) and enemy.global_position.distance_to(_player.global_position) <= 6.0:
+				enemy.status_frost = 0
+				enemy.status_frozen = true
+				enemy.status_frozen_time = 2.0
+				enemy.status_freeze_immune = 4.0
+		if get_tree().current_scene.get("mythic_trace"):
+			get_tree().current_scene.mythic_fired_once("tomb_guard_freeze")
 	_boom(_player.global_position, 6.0, Color(1.0, 0.8, 0.45), 0.25)
 	_aura(Color(1.0, 0.8, 0.45), 1.5, 3.0)
 	_gesture("Block", 2.0)
@@ -413,7 +427,13 @@ func _meteor_at(at: Vector3, radius: float, mult: float) -> void:
 		_hit_radius(at, radius, _dmg() * mult, 14.0, "fire")
 		_boom(at, radius, Color(1.0, 0.5, 0.15), 0.6, 0.5)
 		_shake(0.45)
-		rock.queue_free())
+		rock.queue_free()
+		if black_star:
+			var well := ChaosWell.new()
+			well.setup(at, 5.0, 3.0, _dmg() * 0.3, "chaos")
+			get_tree().current_scene.add_child(well)
+			if get_tree().current_scene.get("mythic_trace"):
+				get_tree().current_scene.mythic_fired_once("black_star"))
 
 
 func _fire_ring() -> void:
@@ -460,7 +480,11 @@ func _quake() -> void:
 	_after(0.15, func() -> void:
 		_hit_radius(_player.global_position, 6.0, _dmg() * 5.0, 20.0)
 		_boom(_player.global_position, 6.0, Color(0.85, 0.75, 0.6), 0.2, 0.5)
-		_shake(0.6))
+		_shake(0.6)
+		if _weapon.winter_axe:
+			GroundFire.get_for(get_tree().current_scene).add(_player.global_position, 5.0, 4.0, 0.2 * _dmg(), "ice")
+			if get_tree().current_scene.get("mythic_trace"):
+				get_tree().current_scene.mythic_fired_once("winter_axe"))
 
 
 func _iron_skin() -> void:
@@ -632,6 +656,8 @@ func _anchor() -> void:
 	_aura(Color(0.7, 0.75, 0.85), 1.4, 4.0)
 	_player.damage_taken_mult = 0.5
 	_shake(0.35)
+	if _weapon.winter_axe:
+		GroundFire.get_for(get_tree().current_scene).add(_player.global_position, 5.0, 4.0, 0.2 * _dmg(), "ice")
 	_after(4.0, func() -> void:
 		_player.damage_taken_mult = 1.0)
 
