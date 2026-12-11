@@ -612,11 +612,11 @@ func _inspect(class_id: String) -> void:
 					var other: Dictionary = GameData.Equipment.ITEMS[j]
 					_style_choice(items[j], j == index, not GameData.is_item_unlocked(other.id)))
 
-	# Objets portés (deux emplacements).
+	# Objets portés : une pièce par famille.
 	_inspect_box.add_child(_section("Objets portés"))
-	_inspect_box.add_child(_wrapped("Choisis deux pièces de familles différentes (arme, armure, talisman).", 13, UI.BONE_DIM))
+	_inspect_box.add_child(_wrapped("Jusqu'à %d pièces, une par famille (arme, armure, talisman)." % GameData.GEAR_SLOT_COUNT, 13, UI.BONE_DIM))
 	var gear_equipped := GameData.gear_equipped(class_id)
-	for slot_index in range(2):
+	for slot_index in range(GameData.GEAR_SLOT_COUNT):
 		var piece: Dictionary = gear_equipped[slot_index]
 		var label_text := "Objet porté %d : %s" % [slot_index + 1, "Aucun" if piece.is_empty() else Gear.display_name(piece)]
 		var slot_btn := UI.button(label_text, Vector2(0, 40))
@@ -1134,10 +1134,13 @@ func _refresh_gear_picker_view() -> void:
 		child.queue_free()
 	var class_id := _inspected
 	var equipped := GameData.gear_equipped(class_id)
-	var equipped_uids := [int(equipped[0].get("uid", 0)), int(equipped[1].get("uid", 0))]
-	var other_index := 1 - _gear_pick_index
-	var other_piece: Dictionary = equipped[other_index]
-	var other_slot: String = other_piece.get("slot", "") if not other_piece.is_empty() else ""
+	var equipped_uids := []
+	var other_slots := []
+	for k in equipped.size():
+		var p: Dictionary = equipped[k]
+		equipped_uids.append(int(p.get("uid", 0)))
+		if k != _gear_pick_index and not p.is_empty():
+			other_slots.append(p.get("slot", ""))
 
 	# Option Aucun.
 	var none_btn := UI.button("Aucun", Vector2(0, 40))
@@ -1155,7 +1158,7 @@ func _refresh_gear_picker_view() -> void:
 			if cls != "" and cls != class_id:
 				continue
 		# Exclut la même famille que l'autre emplacement.
-		if piece.get("slot", "") == other_slot:
+		if piece.get("slot", "") in other_slots:
 			continue
 		var card := PanelContainer.new()
 		card.add_theme_stylebox_override("panel", UI.box_style(Color(0.07, 0.065, 0.06, 0.95), Color(0.25, 0.2, 0.14)))

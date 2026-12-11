@@ -260,17 +260,14 @@ func _test_gear(n: int) -> void:
 		var rarity := "rare" if i % 2 == 1 else "common"
 		var piece: Dictionary = Gear.generate_piece(rarity, slot, 1, "", GameData.run_braises.size())
 		GameData.add_gear(piece)
-	# Équipe deux pièces de familles différentes pour la partie.
-	var first_slot := ""
-	var second_slot := ""
+	# Équipe une pièce par famille pour la partie.
+	var used := []
 	for piece in GameData.gear_collection():
-		if first_slot == "" and second_slot == "":
-			first_slot = piece.get("slot", "")
-			GameData.set_gear_equipped(GameData.selected_class, 0, int(piece.get("uid", 0)))
-		elif second_slot == "" and piece.get("slot", "") != first_slot:
-			second_slot = piece.get("slot", "")
-			GameData.set_gear_equipped(GameData.selected_class, 1, int(piece.get("uid", 0)))
-			break
+		var fam: String = piece.get("slot", "")
+		if fam in used or used.size() >= GameData.GEAR_SLOT_COUNT:
+			continue
+		GameData.set_gear_equipped(GameData.selected_class, used.size(), int(piece.get("uid", 0)))
+		used.append(fam)
 
 
 func _apply_class(c: Dictionary) -> void:
