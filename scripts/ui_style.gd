@@ -1,11 +1,11 @@
 extends RefCounted
 ## Couleurs et éléments d'interface communs (écran titre, menus).
 
-const BONE := Color(0.86, 0.8, 0.68)
-const BONE_DIM := Color(0.6, 0.56, 0.48)
-const BRONZE := Color(0.55, 0.42, 0.24)
-const GOLD := Color(0.92, 0.76, 0.45)
-const BLOOD := Color(0.62, 0.08, 0.06)
+const BONE := Color(0.9, 0.82, 0.68)
+const BONE_DIM := Color(0.63, 0.56, 0.47)
+const BRONZE := Color(0.55, 0.37, 0.25)
+const GOLD := Color(0.95, 0.76, 0.47)
+const BLOOD := Color(0.62, 0.10, 0.10)
 const SOUL := Color(0.62, 0.8, 1.0)
 const LOCKED := Color(0.4, 0.38, 0.35)
 
@@ -20,9 +20,13 @@ static func label(text: String, size: int, color: Color) -> Label:
 	return l
 
 
-static func panel_style(alpha := 0.92) -> StyleBoxFlat:
+static func panel_style(alpha := 0.92) -> StyleBox:
+	var cathedral := _texture_style("res://assets/ui/cathedrale/panel.svg", 22, 24, 24, 20, 20)
+	if cathedral != null:
+		(cathedral as StyleBoxTexture).modulate_color = Color(1, 1, 1, alpha)
+		return cathedral
 	var s := StyleBoxFlat.new()
-	s.bg_color = Color(0.05, 0.045, 0.04, alpha)
+	s.bg_color = Color(0.045, 0.045, 0.05, alpha)
 	s.border_color = BRONZE
 	s.set_border_width_all(2)
 	s.set_corner_radius_all(3)
@@ -56,11 +60,33 @@ static func button(text: String, min_size := Vector2(300, 52)) -> Button:
 	b.add_theme_color_override("font_focus_color", GOLD)
 	b.add_theme_color_override("font_pressed_color", GOLD)
 	b.add_theme_color_override("font_disabled_color", LOCKED)
-	b.add_theme_stylebox_override("normal", box_style(Color(0.09, 0.08, 0.07, 0.9), Color(0.25, 0.2, 0.14)))
-	b.add_theme_stylebox_override("hover", box_style(Color(0.14, 0.11, 0.08, 0.95), GOLD))
-	b.add_theme_stylebox_override("focus", box_style(Color(0.12, 0.1, 0.08, 0.95), GOLD))
-	b.add_theme_stylebox_override("pressed", box_style(Color(0.18, 0.13, 0.08, 0.95), GOLD))
+	b.add_theme_stylebox_override("normal", box_style(Color(0.07, 0.065, 0.065, 0.96), Color(0.32, 0.23, 0.18)))
+	b.add_theme_stylebox_override("hover", box_style(Color(0.24, 0.07, 0.08, 0.96), BLOOD))
+	b.add_theme_stylebox_override("focus", box_style(Color(0.16, 0.08, 0.07, 0.98), GOLD))
+	b.add_theme_stylebox_override("pressed", box_style(Color(0.32, 0.10, 0.08, 0.98), GOLD))
 	b.add_theme_stylebox_override("disabled", box_style(Color(0.06, 0.06, 0.06, 0.8), Color(0.18, 0.17, 0.16)))
+	style_forged_button(b)
+	return b
+
+
+## Métal sombre au repos, velours bordeaux au survol et liseré doré au focus.
+static func style_forged_button(b: Button) -> Button:
+	var normal := _texture_style("res://assets/ui/cathedrale/button.svg", 18, 24, 24, 6, 6)
+	var active := _texture_style("res://assets/ui/cathedrale/button_active.svg", 18, 24, 24, 6, 6)
+	if normal == null or active == null:
+		return b
+	var focus := active.duplicate() as StyleBoxTexture
+	focus.modulate_color = Color(1.15, 1.08, 0.92)
+	var pressed := active.duplicate() as StyleBoxTexture
+	pressed.modulate_color = Color(0.8, 0.8, 0.8)
+	var disabled := normal.duplicate() as StyleBoxTexture
+	disabled.modulate_color = Color(0.6, 0.6, 0.6, 0.6)
+	b.add_theme_stylebox_override("normal", normal)
+	b.add_theme_stylebox_override("hover", active)
+	b.add_theme_stylebox_override("focus", focus)
+	b.add_theme_stylebox_override("pressed", pressed)
+	b.add_theme_stylebox_override("hover_pressed", pressed)
+	b.add_theme_stylebox_override("disabled", disabled)
 	return b
 
 
@@ -107,6 +133,23 @@ static func serif_label(text: String, size: int, color: Color, weight := 600, sp
 	return l
 
 
+static func _texture_style(path: String, margin: int, content_left: int, content_right: int, content_top: int, content_bottom: int) -> StyleBox:
+	if not ResourceLoader.exists(path):
+		return null
+	var tex: Texture2D = load(path)
+	var style := StyleBoxTexture.new()
+	style.texture = tex
+	style.texture_margin_left = margin
+	style.texture_margin_right = margin
+	style.texture_margin_top = margin
+	style.texture_margin_bottom = margin
+	style.content_margin_left = content_left
+	style.content_margin_right = content_right
+	style.content_margin_top = content_top
+	style.content_margin_bottom = content_bottom
+	return style
+
+
 ## Petit losange blanc aux bords adoucis (repère du menu, roue de chargement).
 static func diamond_texture(size := 16) -> ImageTexture:
 	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
@@ -128,8 +171,8 @@ static func menu_item(text: String, color := BONE) -> Button:
 	b.custom_minimum_size = Vector2(340, 44)
 	b.icon = diamond_texture(14)
 	b.add_theme_constant_override("h_separation", 16)
-	b.add_theme_font_override("font", serif_font(600, 3))
-	b.add_theme_font_size_override("font_size", 22)
+	b.add_theme_font_override("font", serif_font(600, 1))
+	b.add_theme_font_size_override("font_size", 20)
 	b.add_theme_color_override("font_color", color)
 	b.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	b.add_theme_constant_override("outline_size", 5)
@@ -138,9 +181,22 @@ static func menu_item(text: String, color := BONE) -> Button:
 	b.add_theme_color_override("icon_normal_color", Color(1, 1, 1, 0))
 	for state in ["icon_hover_color", "icon_focus_color", "icon_pressed_color", "icon_hover_pressed_color"]:
 		b.add_theme_color_override(state, GOLD)
-	for box in ["normal", "hover", "pressed", "focus", "disabled", "hover_pressed"]:
-		b.add_theme_stylebox_override(box, StyleBoxEmpty.new())
+	var normal := _texture_style("res://assets/ui/cathedrale/button.svg", 18, 24, 24, 8, 8)
+	if normal != null:
+		var hover := normal.duplicate() as StyleBoxTexture
+		hover.modulate_color = Color(1.18, 0.72, 0.66)
+		var focus := normal.duplicate() as StyleBoxTexture
+		focus.modulate_color = Color(1.2, 0.95, 0.7)
+		var pressed := normal.duplicate() as StyleBoxTexture
+		pressed.modulate_color = Color(0.8, 0.45, 0.42)
+		b.add_theme_stylebox_override("normal", normal)
+		b.add_theme_stylebox_override("hover", hover)
+		b.add_theme_stylebox_override("focus", focus)
+		b.add_theme_stylebox_override("pressed", pressed)
+		b.add_theme_stylebox_override("hover_pressed", pressed)
+		b.add_theme_stylebox_override("disabled", normal.duplicate())
 	# Une seule entrée en surbrillance : le survol déplace aussi le focus clavier.
+	style_forged_button(b)
 	b.mouse_entered.connect(b.grab_focus)
 	return b
 

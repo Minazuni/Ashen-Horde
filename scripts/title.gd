@@ -268,6 +268,20 @@ func _build_horde() -> void:
 
 func _build_main_view() -> Control:
 	var root := _full_rect()
+	var frame := NinePatchRect.new()
+	frame.texture = preload("res://assets/ui/cathedrale/screen_frame.svg")
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.draw_center = false
+	frame.patch_margin_left = 36
+	frame.patch_margin_top = 36
+	frame.patch_margin_right = 36
+	frame.patch_margin_bottom = 36
+	root.add_child(frame)
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	frame.offset_left = 12
+	frame.offset_top = 12
+	frame.offset_right = -12
+	frame.offset_bottom = -12
 	# Voiles sombres : à gauche sous le menu, en bas sous les statistiques.
 	var left := UI.scrim(PackedFloat32Array([0.0, 0.3, 0.55, 0.72]), PackedFloat32Array([0.95, 0.85, 0.25, 0.0]))
 	root.add_child(left)

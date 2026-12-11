@@ -3,10 +3,11 @@ extends RefCounted
 ## recharge, fiche d'allié. Chacun se redessine seulement quand ce qu'il affiche
 ## change (valeurs arrondies), pour ne pas recalculer l'interface à chaque image.
 
-const BONE := Color(0.86, 0.8, 0.68)
-const BONE_DIM := Color(0.6, 0.56, 0.48)
-const GOLD := Color(0.92, 0.76, 0.45)
-const BLOOD := Color(0.62, 0.08, 0.06)
+const UI := preload("res://scripts/ui_style.gd")
+const BONE := UI.BONE
+const BONE_DIM := UI.BONE_DIM
+const GOLD := UI.GOLD
+const BLOOD := UI.BLOOD
 const ORB_SHADER := preload("res://shaders/hud_orb.gdshader")
 const ORB_FRAME := preload("res://assets/textures/ui/orb_frame.png")
 const SLOT_FRAME := preload("res://assets/textures/ui/slot_frame.png")

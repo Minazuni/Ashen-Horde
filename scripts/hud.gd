@@ -5,12 +5,13 @@
 ## Cendres et Braises à droite. Menus de montée de niveau, pause et fin.
 ## Reste actif pendant la pause.
 
-const BONE := Color(0.86, 0.8, 0.68)
-const BONE_DIM := Color(0.6, 0.56, 0.48)
-const BRONZE := Color(0.55, 0.42, 0.24)
-const GOLD := Color(0.92, 0.76, 0.45)
-const BLOOD := Color(0.62, 0.08, 0.06)
-const SOUL := Color(0.62, 0.8, 1.0)
+const UI := preload("res://scripts/ui_style.gd")
+const BONE := UI.BONE
+const BONE_DIM := UI.BONE_DIM
+const BRONZE := UI.BRONZE
+const GOLD := UI.GOLD
+const BLOOD := UI.BLOOD
+const SOUL := UI.SOUL
 
 signal menu_requested
 signal restart_requested
@@ -40,8 +41,8 @@ const Braises := preload("res://scripts/braises.gd")
 const ICONS := "res://assets/textures/ui/icon_%s.png"
 const SKILL_ICONS := "res://assets/textures/ui/skills/%s.png"
 const ACTION_BAR := preload("res://assets/textures/ui/action_bar.png")
-const SLOT_SIDE := 70.0
-const ORB_SIZE := 168.0
+const SLOT_SIDE := 62.0
+const ORB_SIZE := 140.0
 
 var _health_orb: W.Orb
 var _soul_orb: W.Orb
@@ -377,8 +378,8 @@ func _stat_row(icon_id: String, color: Color) -> Label:
 
 ## Bas de l'écran : socle, orbe de vie, cases (compétences, objet, dash), orbe d'âmes.
 func _build_bottom() -> void:
-	var width := 820.0
-	var height := 190.0
+	var width := 760.0
+	var height := 166.0
 	_bottom = Control.new()
 	_bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_bottom)
@@ -400,13 +401,13 @@ func _build_bottom() -> void:
 
 	_health_orb = W.Orb.new(ORB_SIZE, Color(0.9, 0.12, 0.08), Color(0.3, 0.0, 0.02), Color(1.0, 0.55, 0.35, 0.7))
 	_health_orb.low_warning = true
-	_health_orb.text_color = Color(1.0, 0.72, 0.65)
+	_health_orb.text_color = UI.BONE
 	_bottom.add_child(_health_orb)
 	_health_orb.position = Vector2(-ORB_SIZE * 0.32, height - ORB_SIZE - 2)
 
-	_soul_orb = W.Orb.new(ORB_SIZE, Color(0.55, 0.8, 1.0), Color(0.06, 0.16, 0.4), Color(0.8, 0.95, 1.0, 0.4))
+	_soul_orb = W.Orb.new(ORB_SIZE, Color(0.72, 0.74, 0.78), Color(0.16, 0.17, 0.2), Color(0.9, 0.9, 0.95, 0.35))
 	_soul_orb.trail_speed = 3.0
-	_soul_orb.text_color = Color(0.72, 0.88, 1.0)
+	_soul_orb.text_color = UI.BONE
 	_bottom.add_child(_soul_orb)
 	_soul_orb.position = Vector2(width - ORB_SIZE * 0.68, height - ORB_SIZE - 2)
 	_soul_orb.set_value(0.0, "Niveau 1")
@@ -511,13 +512,7 @@ func _build_pause_menu() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var panel := PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.05, 0.045, 0.04, 0.96)
-	style.border_color = BRONZE
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(3)
-	style.set_content_margin_all(28)
-	panel.add_theme_stylebox_override("panel", style)
+	panel.add_theme_stylebox_override("panel", UI.panel_style(0.96))
 	center.add_child(panel)
 
 	var box := VBoxContainer.new()
@@ -565,10 +560,12 @@ func _menu_button(text: String) -> Button:
 	button.add_theme_color_override("font_color", BONE)
 	button.add_theme_color_override("font_hover_color", GOLD)
 	button.add_theme_color_override("font_focus_color", GOLD)
-	button.add_theme_stylebox_override("normal", _button_style(Color(0.09, 0.08, 0.07), Color(0.25, 0.2, 0.14)))
-	button.add_theme_stylebox_override("hover", _button_style(Color(0.14, 0.11, 0.08), GOLD))
-	button.add_theme_stylebox_override("focus", _button_style(Color(0.12, 0.1, 0.08), GOLD))
-	button.add_theme_stylebox_override("pressed", _button_style(Color(0.18, 0.13, 0.08), GOLD))
+	button.add_theme_stylebox_override("normal", UI.box_style(Color(0.09, 0.08, 0.07), Color(0.25, 0.2, 0.14)))
+	button.add_theme_stylebox_override("hover", UI.box_style(Color(0.14, 0.06, 0.06), GOLD))
+	button.add_theme_stylebox_override("focus", UI.box_style(Color(0.16, 0.07, 0.06), GOLD))
+	button.add_theme_stylebox_override("pressed", UI.box_style(Color(0.22, 0.08, 0.06), GOLD))
+	UI.style_forged_button(button)
+	button.add_theme_font_size_override("font_size", 18)
 	return button
 
 

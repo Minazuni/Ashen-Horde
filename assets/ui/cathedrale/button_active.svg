@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="64" viewBox="0 0 192 64">
+  <defs>
+    <linearGradient id="wine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#682729"/>
+      <stop offset=".48" stop-color="#47171d"/>
+      <stop offset="1" stop-color="#271016"/>
+    </linearGradient>
+    <linearGradient id="bronze" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e3bd83"/>
+      <stop offset=".5" stop-color="#7e5036"/>
+      <stop offset="1" stop-color="#b37b4c"/>
+    </linearGradient>
+  </defs>
+  <path d="M16 3H176L189 32 176 61H16L3 32Z" fill="#0e0d0e" stroke="#271d17" stroke-width="3"/>
+  <path d="M17 6H175L186 32 175 58H17L6 32Z" fill="url(#wine)" stroke="url(#bronze)" stroke-width="2"/>
+  <path d="M20 10H172L181 32 172 54H20L11 32Z" fill="none" stroke="#ad6b49" stroke-opacity=".42"/>
+  <path d="M21 7L13 22M171 7L179 22M21 57L13 42M171 57L179 42" fill="none" stroke="#e1bd86" stroke-width="1.5"/>
+  <path d="M10 28L14 32 10 36 6 32ZM182 28L186 32 182 36 178 32Z" fill="#b58654"/>
+</svg>

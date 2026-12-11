@@ -11,11 +11,13 @@ signal banish_pressed(index: int)
 
 const Upgrades := preload("res://scripts/upgrades.gd")
 const Icon := preload("res://scripts/upgrade_icon.gd")
+const UI := preload("res://scripts/ui_style.gd")
+const NpcUI := preload("res://scripts/npc_ui.gd")
 
-const BONE := Color(0.86, 0.8, 0.68)
-const BONE_DIM := Color(0.6, 0.56, 0.48)
-const BRONZE := Color(0.55, 0.42, 0.24)
-const GOLD := Color(0.92, 0.76, 0.45)
+const BONE := UI.BONE
+const BONE_DIM := UI.BONE_DIM
+const BRONZE := UI.BRONZE
+const GOLD := UI.GOLD
 const GAIN := Color(0.55, 0.95, 0.55)
 const CARD := Vector2(272, 404)
 
@@ -361,16 +363,13 @@ func _card(i: int, o: Dictionary, levels: Dictionary) -> Control:
 	# Pas de focus clavier : Espace ou Entrée ne doivent pas prendre une carte par erreur.
 	face.focus_mode = Control.FOCUS_NONE
 	slot.add_child(face)
-	var width := {"bronze": 1, "silver": 2, "gold": 2, "diamond": 3}.get(rarity, 1) as int
-	var bg := Color(0.075, 0.065, 0.055).lerp(color, 0.05 if rarity == "bronze" else 0.1)
-	if diamond:
-		bg = Color(0.04, 0.09, 0.12)
-	var normal := _box(bg, color.darkened(0.3), width)
-	var hot := _box(bg.lightened(0.07), color.lightened(0.15), width + 1)
+	var normal: StyleBox = NpcUI.card_style(color if not diamond else Upgrades.DIAMOND.color)
+	var hot: StyleBox = NpcUI.card_style(UI.GOLD if rarity == "gold" or diamond else color.lightened(0.15))
 	if rarity == "gold" or diamond:
 		for s in [normal, hot]:
-			s.shadow_color = Color(color, 0.35 if diamond else 0.22)
-			s.shadow_size = 14 if diamond else 8
+			if s is StyleBoxFlat:
+				s.shadow_color = Color(color, 0.35 if diamond else 0.22)
+				s.shadow_size = 14 if diamond else 8
 	face.add_theme_stylebox_override("normal", normal)
 	for state in ["hover", "focus", "pressed"]:
 		face.add_theme_stylebox_override(state, hot)
