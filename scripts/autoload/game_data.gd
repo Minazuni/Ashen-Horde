@@ -585,26 +585,34 @@ func gear_by_uid(uid: int) -> Dictionary:
 	return {}
 
 
-## Nombre d'objets portés par classe (une pièce par famille au plus).
-const GEAR_SLOT_COUNT := 3
+## Un emplacement par famille d'objet, dans l'ordre de Gear.SLOTS.
+const GEAR_SLOT_COUNT := 5
+const GEAR_FAMILIES := ["weapon", "helmet", "armor", "amulet", "talisman"]
 
 
-## Emplacements bruts d'une classe ([{"uid": n}, ...]), complétés à GEAR_SLOT_COUNT.
+## Emplacements bruts d'une classe ([{"uid": n}, ...]) : l'emplacement k reçoit la
+## famille GEAR_FAMILIES[k]. Les anciennes sauvegardes (ordre libre) sont rangées ici.
 func _gear_slots(class_id: String) -> Array:
 	var all = data.get("gear_equipped", {})
 	if not all is Dictionary:
 		all = {}
 		data["gear_equipped"] = all
-	var equipped: Array = all.get(class_id, [])
-	while equipped.size() < GEAR_SLOT_COUNT:
+	var old: Array = all.get(class_id, [])
+	var equipped := []
+	for k in GEAR_SLOT_COUNT:
 		equipped.append({"uid": 0})
-	if equipped.size() > GEAR_SLOT_COUNT:
-		equipped.resize(GEAR_SLOT_COUNT)
+	for e in old:
+		var piece := gear_by_uid(int(e.get("uid", 0)))
+		if piece.is_empty():
+			continue
+		var k := GEAR_FAMILIES.find(str(piece.get("slot", "")))
+		if k >= 0 and int(equipped[k].uid) == 0:
+			equipped[k] = {"uid": int(piece.uid)}
 	all[class_id] = equipped
 	return equipped
 
 
-## Pièces équipées pour une classe (GEAR_SLOT_COUNT entrées, éventuellement vides).
+## Pièces équipées pour une classe, une par famille (vide si aucune).
 func gear_equipped(class_id: String) -> Array:
 	var out := []
 	for e in _gear_slots(class_id):
@@ -612,26 +620,22 @@ func gear_equipped(class_id: String) -> Array:
 	return out
 
 
-## Équipe une pièce à l'emplacement `index` pour une classe. Refuse deux pièces de
-## même famille, ou un légendaire d'une autre classe. `uid` = 0 signifie « Aucun ».
+## Équipe une pièce à l'emplacement `index` (sa famille doit correspondre).
+## Refuse un légendaire d'une autre classe. `uid` = 0 signifie « Aucun ».
 func set_gear_equipped(class_id: String, index: int, uid: int) -> void:
 	if index < 0 or index >= GEAR_SLOT_COUNT:
 		return
 	var piece := gear_by_uid(uid)
 	if uid != 0 and piece.is_empty():
 		return
-	if not piece.is_empty() and piece.get("rarity", "") == "legendary":
-		var cls: String = piece.get("cls", "")
-		if cls != "" and cls != class_id:
-			return
-	var equipped := _gear_slots(class_id)
 	if not piece.is_empty():
-		for k in GEAR_SLOT_COUNT:
-			if k == index:
-				continue
-			var other := gear_by_uid(int(equipped[k].get("uid", 0)))
-			if not other.is_empty() and other.get("slot", "") == piece.get("slot", ""):
+		if str(piece.get("slot", "")) != GEAR_FAMILIES[index]:
+			return
+		if piece.get("rarity", "") == "legendary":
+			var cls: String = piece.get("cls", "")
+			if cls != "" and cls != class_id:
 				return
+	var equipped := _gear_slots(class_id)
 	equipped[index] = {"uid": uid}
 	save_data()
 

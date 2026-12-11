@@ -288,7 +288,7 @@ func _drop_gem() -> void:
 		get_tree().current_scene.add_child.call_deferred(pickup)
 	# Élite : 4 % de pièce commune pour le joueur local.
 	if has_meta("elite") and randf() < 0.04 and not is_guardian():
-		var slot: String = ["weapon", "armor", "talisman"][randi() % 3]
+		var slot: String = Gear.SLOTS[randi() % Gear.SLOTS.size()]
 		var piece: Dictionary = Gear.generate_piece("common", slot, 1, "", 0)
 		var msg := GameData.add_gear(piece)
 		var scene := get_tree().current_scene

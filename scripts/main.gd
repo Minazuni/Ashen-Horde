@@ -256,7 +256,7 @@ func _apply_gear() -> void:
 ## Test --gear : crée n pièces aléatoires, en équipe deux de familles différentes.
 func _test_gear(n: int) -> void:
 	for i in n:
-		var slot = ["weapon", "armor", "talisman"][i % 3]
+		var slot = Gear.SLOTS[i % Gear.SLOTS.size()]
 		var rarity := "rare" if i % 2 == 1 else "common"
 		var piece: Dictionary = Gear.generate_piece(rarity, slot, 1, "", GameData.run_braises.size())
 		GameData.add_gear(piece)
@@ -264,9 +264,9 @@ func _test_gear(n: int) -> void:
 	var used := []
 	for piece in GameData.gear_collection():
 		var fam: String = piece.get("slot", "")
-		if fam in used or used.size() >= GameData.GEAR_SLOT_COUNT:
+		if fam in used:
 			continue
-		GameData.set_gear_equipped(GameData.selected_class, used.size(), int(piece.get("uid", 0)))
+		GameData.set_gear_equipped(GameData.selected_class, Gear.SLOTS.find(fam), int(piece.get("uid", 0)))
 		used.append(fam)
 
 
@@ -700,7 +700,7 @@ func _open_gear_chest() -> void:
 	var braises_count := GameData.run_braises.size()
 	var rare_chance = 0.25 + 0.10 * (zone - 1) + 0.05 * braises_count
 	var rarity := "rare" if randf() < rare_chance else "common"
-	var slot: String = ["weapon", "armor", "talisman"][randi() % 3]
+	var slot: String = Gear.SLOTS[randi() % Gear.SLOTS.size()]
 	# Légendaire (si legendaries.gd existe) : 3 % + 1 % par zone.
 	if ResourceLoader.exists("res://scripts/legendaries.gd"):
 		var L: Script = load("res://scripts/legendaries.gd")
@@ -904,7 +904,7 @@ func _smoke_test_zones() -> void:
 	GameData.data["gear"] = []
 	GameData.data["gear_equipped"] = {}
 	for i in 30:
-		var slot = ["weapon", "armor", "talisman"][i % 3]
+		var slot = Gear.SLOTS[i % Gear.SLOTS.size()]
 		var rarity := "rare" if i % 2 == 1 else "common"
 		var piece: Dictionary = Gear.generate_piece(rarity, slot, 1, "", GameData.run_braises.size())
 		GameData.add_gear(piece)

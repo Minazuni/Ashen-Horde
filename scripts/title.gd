@@ -614,16 +614,28 @@ func _inspect(class_id: String) -> void:
 
 	# Objets portés : une pièce par famille.
 	_inspect_box.add_child(_section("Objets portés"))
-	_inspect_box.add_child(_wrapped("Jusqu'à %d pièces, une par famille (arme, armure, talisman)." % GameData.GEAR_SLOT_COUNT, 13, UI.BONE_DIM))
+	_inspect_box.add_child(_wrapped("Une pièce par emplacement : arme, casque, armure, amulette, talisman.", 13, UI.BONE_DIM))
 	var gear_equipped := GameData.gear_equipped(class_id)
+	var gear_grid := GridContainer.new()
+	gear_grid.columns = 2
+	gear_grid.add_theme_constant_override("h_separation", 6)
+	gear_grid.add_theme_constant_override("v_separation", 6)
 	for slot_index in range(GameData.GEAR_SLOT_COUNT):
 		var piece: Dictionary = gear_equipped[slot_index]
-		var label_text := "Objet porté %d : %s" % [slot_index + 1, "Aucun" if piece.is_empty() else Gear.display_name(piece)]
-		var slot_btn := UI.button(label_text, Vector2(0, 40))
+		var fam: String = Gear.SLOTS[slot_index]
+		var label_text := "%s : %s" % [Gear.SLOT_NAMES[fam], "—" if piece.is_empty() else str(piece.get("name", ""))]
+		var slot_btn := UI.button(label_text, Vector2(0, 34))
+		slot_btn.add_theme_font_size_override("font_size", 15)
+		slot_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slot_btn.clip_text = true
+		if not piece.is_empty():
+			slot_btn.tooltip_text = Gear.display_name(piece) + "
+" + Gear.piece_description(piece)
 		slot_btn.pressed.connect(func() -> void:
 			_gear_pick_index = slot_index
 			_show(_gear_picker_view))
-		_footer_box.add_child(slot_btn)
+		gear_grid.add_child(slot_btn)
+	_footer_box.add_child(gear_grid)
 
 	# Choix des Braises en solo (au-dessus du bouton Jouer).
 	if not Net.active:
@@ -1104,7 +1116,7 @@ func _build_gear_picker_view() -> Control:
 	var title := UI.label("CHOISIR UN OBJET PORTÉ", 28, UI.GOLD)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
-	var sub := UI.label("Familles disponibles : arme, armure, talisman. Une seule pièce par famille.", 15, UI.BONE_DIM)
+	var sub := UI.label("Une seule pièce par famille : arme, casque, armure, amulette, talisman.", 15, UI.BONE_DIM)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(sub)
 
@@ -1135,12 +1147,9 @@ func _refresh_gear_picker_view() -> void:
 	var class_id := _inspected
 	var equipped := GameData.gear_equipped(class_id)
 	var equipped_uids := []
-	var other_slots := []
-	for k in equipped.size():
-		var p: Dictionary = equipped[k]
+	for p in equipped:
 		equipped_uids.append(int(p.get("uid", 0)))
-		if k != _gear_pick_index and not p.is_empty():
-			other_slots.append(p.get("slot", ""))
+	var pick_family: String = Gear.SLOTS[_gear_pick_index]
 
 	# Option Aucun.
 	var none_btn := UI.button("Aucun", Vector2(0, 40))
@@ -1158,7 +1167,7 @@ func _refresh_gear_picker_view() -> void:
 			if cls != "" and cls != class_id:
 				continue
 		# Exclut la même famille que l'autre emplacement.
-		if piece.get("slot", "") in other_slots:
+		if piece.get("slot", "") != pick_family:
 			continue
 		var card := PanelContainer.new()
 		card.add_theme_stylebox_override("panel", UI.box_style(Color(0.07, 0.065, 0.06, 0.95), Color(0.25, 0.2, 0.14)))
@@ -1231,7 +1240,7 @@ func _refresh_forge_view() -> void:
 	var res_label := UI.label(res_text, 16, UI.BONE_DIM)
 	_forge_content.add_child(res_label)
 	# Tri par famille.
-	for slot in ["weapon", "armor", "talisman"]:
+	for slot in Gear.SLOTS:
 		var pieces := GameData.gear_collection().filter(func(p): return p.get("slot", "") == slot)
 		if pieces.is_empty():
 			continue
@@ -1241,11 +1250,7 @@ func _refresh_forge_view() -> void:
 
 
 func _slot_display_name(slot: String) -> String:
-	match slot:
-		"weapon": return "Armes"
-		"armor": return "Armures"
-		"talisman": return "Talismans"
-	return ""
+	return Gear.SLOT_PLURALS.get(slot, "")
 
 
 func _forge_piece_card(piece: Dictionary) -> Control:
@@ -1583,7 +1588,7 @@ func _run_smoke_test() -> void:
 	var saved_next_uid: int = int(GameData.data.get("gear_next_uid", 1))
 	GameData.data["gear"] = []
 	for i in 3:
-		var slot = ["weapon", "armor", "talisman"][i % 3]
+		var slot = Gear.SLOTS[i % Gear.SLOTS.size()]
 		var piece := Gear.generate_piece("rare" if i % 2 == 1 else "common", slot, 1, "", 0)
 		GameData.add_gear(piece)
 	_show(_tavern_view)

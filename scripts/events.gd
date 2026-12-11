@@ -393,7 +393,7 @@ func _give_elite_reward() -> void:
 	GameData.data.ashes += reward
 	GameData.data.ashes_total += reward
 	# Pièce rare en récompense.
-	var slot: String = Gear.SLOTS[randi() % 3]
+	var slot: String = Gear.SLOTS[randi() % Gear.SLOTS.size()]
 	var piece: Dictionary = Gear.generate_piece("rare", slot, 1, "", GameData.run_braises.size())
 	main._hud.show_toast("Élite vaincue : %s" % GameData.add_gear(piece))
 	var pos: Vector3 = event_data.get("death_pos", event_data["pos"])
