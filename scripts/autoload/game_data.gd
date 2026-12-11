@@ -19,6 +19,7 @@ const ASH_PER_MINUTE := 6          # Par minute entière survécue.
 
 const Equipment := preload("res://scripts/equipment.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
+const Contracts := preload("res://scripts/contracts.gd")
 
 ## Classes jouables. `challenge` : id du défi qui la débloque ("" = dès le départ).
 const CLASSES := [
@@ -151,10 +152,18 @@ const DIAMOND_NAMES := {
 var data := {"save_version": SAVE_VERSION, "completed": [], "total_kills": 0, "best_time": 0.0, "best_level": 1, "best_zone": 1,
 	"best_combo": 0, "total_bosses": 0, "runs": 0, "graphics": 3,
 	"equipment": "flask", "skill_choice": {}, "music_volume": 0.7, "sfx_volume": 0.8,
-	"ashes": 0, "ashes_total": 0, "bosses_seen": []}
+	"ashes": 0, "ashes_total": 0, "bosses_seen": [], "contracts": [], "contract_reject_day": ""}
 var selected_class := "knight"
 ## Gain de Cendres de la dernière partie terminée (lu par l'écran de mort).
 var last_ash_gain := {}
+## Récompenses des contrats accomplis pendant la partie, pour l'écran de mort.
+var run_contract_gains: Array = []
+
+
+## Nouvelle partie : réinitialise les gains de contrats de la partie.
+func begin_run() -> void:
+	run_contract_gains.clear()
+	contracts()  # trois contrats actifs, même si le tableau n'a jamais été ouvert
 
 const Maps := preload("res://scripts/maps.gd")
 ## Ordre des cartes de la partie en cours (indices de Maps.MAPS), tiré au sort.
@@ -260,7 +269,18 @@ func _migrate(d: Dictionary, from: int) -> void:
 	d.save_version = SAVE_VERSION
 
 
+## Vrai pendant les tests automatiques (toute option après `--`, sauf --map= et
+## --quality=) : la partie se joue normalement mais rien n'est écrit sur le disque.
+static func is_test_run() -> bool:
+	for arg in OS.get_cmdline_user_args():
+		if not (arg.begins_with("--map=") or arg.begins_with("--quality=")):
+			return true
+	return false
+
+
 func save_data() -> void:
+	if is_test_run():
+		return
 	if save_from_future:
 		if not _future_warned:
 			_future_warned = true
@@ -408,13 +428,113 @@ func ash_gain(run: Dictionary) -> Dictionary:
 	return {"total": final_total, "lines": lines}
 
 
+## Contrats du tableau de la Taverne : en renvoie la liste (au moins 3).
+func contracts() -> Array:
+	var list: Array = data.get("contracts", [])
+	if not list is Array:
+		list = []
+		data["contracts"] = list
+	var kinds: Array = []
+	for c in list:
+		kinds.append(c.get("kind", ""))
+	var changed := false
+	while list.size() < 3:
+		var c := Contracts.generate(kinds)
+		list.append(c)
+		kinds.append(c.get("kind", ""))
+		changed = true
+	if changed:
+		save_data()
+	return list
+
+
+## Vérifie les contrats actifs avec la partie en cours. Accomplit ceux dont la
+## progression atteint la cible : crédite la récompense, ajoute l'entrée à
+## run_contract_gains et remplace le contrat. Renvoie les contrats accomplis.
+func check_contracts(run: Dictionary) -> Array:
+	var completed: Array = []
+	var list: Array = data.get("contracts", [])
+	if list.is_empty():
+		return completed
+	var kinds: Array = []
+	for c in list:
+		kinds.append(c.get("kind", ""))
+	var changed := false
+	for i in range(list.size()):
+		var c: Dictionary = list[i]
+		var value := Contracts.progress(c, run)
+		if value >= int(c.get("target", 1)):
+			var reward := int(c.get("reward", 0))
+			data.ashes = int(data.ashes) + reward
+			data.ashes_total = int(data.ashes_total) + reward
+			run_contract_gains.append([str(c.get("name", "Contrat")), reward])
+			completed.append(c)
+			var exclude: Array = []
+			for j in range(list.size()):
+				if j != i:
+					exclude.append(list[j].get("kind", ""))
+			var new_c := Contracts.generate(exclude)
+			if new_c.get("kind", "") == "kills_of":
+				new_c["run_offset"] = int(run.get("kills_by", {}).get(new_c.get("enemy", ""), 0))
+			list[i] = new_c
+			kinds[i] = new_c.get("kind", "")
+			changed = true
+	if changed:
+		data["contracts"] = list
+		save_data()
+	return completed
+
+
+## Un rejet par jour, à la Taverne.
+func can_reject_contract() -> bool:
+	return data.get("contract_reject_day", "") != Time.get_date_string_from_system()
+
+
+## Remplace le contrat `index` par un nouveau et note la date.
+func reject_contract(index: int) -> bool:
+	if not can_reject_contract():
+		return false
+	var list: Array = data.get("contracts", [])
+	if index < 0 or index >= list.size():
+		return false
+	var exclude: Array = []
+	for i in range(list.size()):
+		if i != index:
+			exclude.append(list[i].get("kind", ""))
+	list[index] = Contracts.generate(exclude)
+	data["contract_reject_day"] = Time.get_date_string_from_system()
+	save_data()
+	return true
+
+
 ## Enregistre une partie terminée et renvoie les défis accomplis à cette occasion.
 func end_run(run: Dictionary) -> Array:
 	var newly := check_challenges(run)
-	# Gain de Cendres calculé avant toute mise à jour (bosses_seen encore intact).
+	# Contrats accomplis : crédite les Cendres et remplace les contrats.
+	check_contracts(run)
+	# Mise à jour du cumul des contrats kills_of restants.
+	var contracts_list: Array = data.get("contracts", [])
+	for c in contracts_list:
+		if c.get("kind", "") == "kills_of":
+			var enemy: String = c.get("enemy", "")
+			var kills_this_run: int = int(run.get("kills_by", {}).get(enemy, 0))
+			var offset: int = int(c.get("run_offset", 0))
+			c["progress"] = int(c.get("progress", 0)) + maxi(kills_this_run - offset, 0)
+			c["run_offset"] = 0
+	data["contracts"] = contracts_list
+
+	# Gain de Cendres de base (avant ajout des contrats pour l'affichage).
 	var gain := ash_gain(run)
-	data.ashes += gain.total
-	data.ashes_total += gain.total
+	var contract_rewards := 0
+	for entry in run_contract_gains:
+		gain.total += entry[1]
+		gain.lines.append([entry[0], entry[1]])
+		contract_rewards += entry[1]
+	run_contract_gains.clear()
+
+	# Ajout au solde : le gain de base seulement, car les contrats ont déjà été crédités.
+	data.ashes += gain.total - contract_rewards
+	data.ashes_total += gain.total - contract_rewards
 	last_ash_gain = gain
 
 	# Gardiens vaincus pour la première fois : déblocage éventuel de diamants.

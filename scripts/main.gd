@@ -52,6 +52,10 @@ var _banished: Array = []
 var _current_options: Array = []
 var _challenge_timer := 0.0
 var _run_over := false
+## Contrats : ennemis abattus par type, objet utilisé, diamants pris.
+var _kills_by := {}
+var _item_used := false
+var _diamonds_taken := 0
 var _smoke_test := false
 var _levelup_captured := false
 var _reroll_captured := false
@@ -79,6 +83,8 @@ func _ready() -> void:
 	_equipment = Equipment.new()
 	_equipment.name = "Equipment"
 	_player.add_child(_equipment)
+	_equipment.used.connect(func() -> void: _item_used = true)
+	GameData.begin_run()
 	# Tests : --class=<id> force la classe (ex. --late --class=pyro).
 	var forced := Bench.arg_value("class", "")
 	if forced != "":
@@ -202,14 +208,19 @@ func _process(delta: float) -> void:
 	_challenge_timer -= delta
 	if _challenge_timer <= 0.0 and not _run_over:
 		_challenge_timer = 0.5
-		for ch in GameData.check_challenges(_run_stats()):
+		var run_stats := _run_stats()
+		for ch in GameData.check_challenges(run_stats):
 			var reward := GameData.reward_text(ch)
 			_hud.show_toast("Défi accompli : %s" % ch.name + ("\n" + reward if reward != "" else ""))
+		for c in GameData.check_contracts(run_stats):
+			_hud.show_toast("Contrat accompli : %s\n+%d Cendres" % [c.name, c.reward])
 
 
 func _run_stats() -> Dictionary:
 	return {"time": elapsed, "level": _player.level, "kills": kills, "zone": _zones.zone,
-		"combo": best_combo, "bosses": _zones.bosses_killed, "boss_names": _zones.boss_names}
+		"combo": best_combo, "bosses": _zones.bosses_killed, "boss_names": _zones.boss_names,
+		"class": GameData.selected_class, "item_used": _item_used, "diamonds": _diamonds_taken,
+		"kills_by": _kills_by}
 
 
 func _end_run() -> Array:
@@ -356,7 +367,12 @@ func _on_upgrade_chosen(option: Dictionary) -> void:
 ## Test automatique (voir README) : donne de l'XP, fait avancer et sauter le
 ## joueur, ouvre le menu pause, affiche l'état de la partie, enregistre des
 ## captures puis quitte.
+var _smoke_save := {}
+
+
 func _run_smoke_test() -> void:
+	# La sauvegarde est remise en l'état à la fin (Cendres, contrats… gagnés en test).
+	_smoke_save = GameData.data.duplicate(true)
 	await get_tree().create_timer(0.5).timeout
 	_player.add_xp(80)  # assez pour deux montées de niveau d'un coup
 	await get_tree().create_timer(2.0).timeout
@@ -615,13 +631,12 @@ func _smoke_test_zones() -> void:
 	_save_screenshot("smoke_stress.png")
 	print("SMOKE feel dash_fov=%.1f best_combo=%d kills=%d" % [dash_fov, best_combo, kills])
 	# Écran de mort avec le gain de Cendres ; la sauvegarde est remise en l'état ensuite.
-	var saved: Dictionary = GameData.data.duplicate(true)
 	_run_over = false
 	show_game_over()
 	await get_tree().create_timer(1.0).timeout
 	print("SMOKE death ashes=%s balance=%d" % [GameData.last_ash_gain, int(GameData.data.ashes)])
 	_save_screenshot("smoke_death.png")
-	GameData.data = saved
+	GameData.data = _smoke_save
 	GameData.save_data()
 
 
@@ -634,13 +649,14 @@ func _apply_upgrade(option: Dictionary) -> void:
 	Upgrades.apply(option, _player, _weapon, self)
 	upgrade_levels[option.id] = upgrade_levels.get(option.id, 0) + 1
 	if option.diamond:
+		_diamonds_taken += 1
 		_hud.show_toast("Bénédiction de diamant
 %s" % option.name)
 
 
 # ---------- sensations ----------
 
-func _on_enemy_killed() -> void:
+func _on_enemy_killed(kind: String = "") -> void:
 	kills += 1
 	_skills.on_kill()
 	if heal_per_kill > 0.0:
@@ -649,6 +665,8 @@ func _on_enemy_killed() -> void:
 	best_combo = maxi(best_combo, combo)
 	_combo_timer = COMBO_WINDOW
 	_hud.update_combo(combo)
+	if kind != "":
+		_kills_by[kind] = int(_kills_by.get(kind, 0)) + 1
 
 
 func _on_player_hurt(amount: float) -> void:

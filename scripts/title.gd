@@ -5,6 +5,7 @@ extends Node3D
 const UI := preload("res://scripts/ui_style.gd")
 const SettingsMenu := preload("res://scripts/settings_menu.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
+const Contracts := preload("res://scripts/contracts.gd")
 var _settings: Control
 const GAME_SCENE := "res://scenes/main.tscn"
 const CharacterModel := preload("res://scripts/character_model.gd")
@@ -48,6 +49,8 @@ var _relic_view: Control
 var _relic_scroll: ScrollContainer
 var _relic_content: VBoxContainer
 var _relic_balance: Label
+var _contracts_view: Control
+var _contracts_content: VBoxContainer
 
 @onready var _camera: Camera3D = $Camera3D
 @onready var _knight: Node3D = $Knight
@@ -65,6 +68,7 @@ func _ready() -> void:
 	_codex_view = _build_codex_view()
 	_tavern_view = _build_tavern_view()
 	_relic_view = _build_relic_view()
+	_contracts_view = _build_contracts_view()
 	_mp_view = _build_mp_view()
 	_settings = SettingsMenu.new()
 	_ui.add_child(_settings)
@@ -114,7 +118,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _show(view: Control) -> void:
-	for v in [_main_view, _class_view, _challenge_view, _codex_view, _tavern_view, _relic_view, _mp_view]:
+	for v in [_main_view, _class_view, _challenge_view, _codex_view, _tavern_view, _relic_view, _mp_view, _contracts_view]:
 		v.visible = v == view
 	if view == _class_view:
 		# Ouvre sur la dernière classe jouée (et met son bouton en focus).
@@ -129,6 +133,8 @@ func _show(view: Control) -> void:
 		_refresh_tavern()
 	if view == _relic_view:
 		_refresh_relic_content()
+	if view == _contracts_view:
+		_refresh_contracts_view()
 	var first := _first_button(view)
 	if first:
 		first.grab_focus()
@@ -763,6 +769,10 @@ func _build_tavern_view() -> Control:
 			card.mouse_filter = Control.MOUSE_FILTER_STOP
 			card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			_pick_on_click(card, func(): _show(_relic_view))
+		elif data.name == "Contracts":
+			card.mouse_filter = Control.MOUSE_FILTER_STOP
+			card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			_pick_on_click(card, func(): _show(_contracts_view))
 		else:
 			card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var card_box := VBoxContainer.new()
@@ -773,7 +783,7 @@ func _build_tavern_view() -> Control:
 		var card_desc := UI.label(data.desc, 14, UI.BONE_DIM)
 		card_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		card_box.add_child(card_desc)
-		if data.name != "Reliquary":
+		if data.name != "Reliquary" and data.name != "Contracts":
 			var soon := UI.label("Bientôt", 12, UI.LOCKED)
 			soon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			card_box.add_child(soon)
@@ -1029,6 +1039,87 @@ func _relic_subsection(text: String) -> Control:
 	return box
 
 
+# ---------- tableau des contrats ----------
+
+func _build_contracts_view() -> Control:
+	var root := _full_rect()
+	var center := CenterContainer.new()
+	root.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UI.panel_style(0.9))
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	panel.add_child(box)
+
+	var title := UI.label("TABLEAU DES CONTRATS", 32, UI.GOLD)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var sub := UI.label("Accomplis un contrat pour gagner des Cendres. Un nouveau le remplace aussitôt.", 15, UI.BONE_DIM)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(sub)
+
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(700, 480)
+	box.add_child(scroll)
+	_contracts_content = VBoxContainer.new()
+	_contracts_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_contracts_content.add_theme_constant_override("separation", 12)
+	scroll.add_child(_contracts_content)
+
+	var back := UI.button("Retour", Vector2(200, 44))
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	back.pressed.connect(func(): _show(_tavern_view))
+	box.add_child(back)
+
+	_refresh_contracts_view()
+	return root
+
+
+func _refresh_contracts_view() -> void:
+	if _contracts_content == null:
+		return
+	for child in _contracts_content.get_children():
+		child.queue_free()
+	var list: Array = GameData.contracts()
+	for i in list.size():
+		_contracts_content.add_child(_contract_card(list[i], i))
+	var can_reject: bool = GameData.can_reject_contract()
+	_contracts_content.add_child(UI.label("Un rejet par jour" if can_reject else "Rejet déjà utilisé aujourd'hui", 13, UI.BONE_DIM))
+
+
+func _contract_card(c: Dictionary, index: int) -> Control:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UI.box_style(Color(0.07, 0.065, 0.06, 0.95), Color(0.25, 0.2, 0.14)))
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	card.add_child(box)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	box.add_child(head)
+	var name_label := UI.label(str(c.get("name", "")), 20, UI.GOLD)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(name_label)
+	head.add_child(UI.label("Récompense : %d Cendres" % int(c.get("reward", 0)), 16, UI.BONE))
+	var progress_value := Contracts.progress(c, {})
+	box.add_child(UI.progress_bar(progress_value, int(c.get("target", 1)), UI.BRONZE))
+	box.add_child(UI.label(Contracts.describe_progress(c, progress_value), 14, UI.BONE_DIM))
+	if GameData.can_reject_contract():
+		var reject_btn := UI.button("Rejeter", Vector2(0, 32))
+		reject_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+		reject_btn.pressed.connect(func() -> void:
+			if GameData.reject_contract(index):
+				Sound.play("click")
+				_refresh_contracts_view()
+		)
+		box.add_child(reject_btn)
+	return card
+
+
 # ---------- test automatique ----------
 
 func _run_smoke_test() -> void:
@@ -1059,6 +1150,11 @@ func _run_smoke_test() -> void:
 	await get_tree().create_timer(0.4).timeout
 	_save_screenshot("smoke_tavern.png")
 	print("SMOKE tavern ashes=%d" % int(GameData.data.get("ashes", 0)))
+	_show(_contracts_view)
+	await get_tree().create_timer(0.4).timeout
+	_save_screenshot("smoke_contracts.png")
+	print("SMOKE contracts %s" % [GameData.contracts().map(func(c): return c.get("name", ""))])
+	_show(_tavern_view)
 	_show(_relic_view)
 	await get_tree().create_timer(0.5).timeout
 	_save_screenshot("smoke_relic.png")
