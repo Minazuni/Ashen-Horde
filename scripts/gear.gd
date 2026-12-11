@@ -218,14 +218,14 @@ static func affix_text(affix: Dictionary) -> String:
 
 ## Nom complet d'une pièce : base + qualificatif de rareté.
 static func display_name(piece: Dictionary) -> String:
-	var q := "commune" if piece.rarity == "common" else ("rare" if piece.rarity == "rare" else "légendaire")
-	return "%s %s" % [piece.name, q]
+	var q := "Commun" if piece.rarity == "common" else ("Rare" if piece.rarity == "rare" else "Légendaire")
+	return "%s · %s" % [piece.name, q]
 
 
 ## Description complète pour la forge ou l'équipement.
 static func piece_description(piece: Dictionary) -> String:
-	var lines := [display_name(piece)]
-	lines.append("Niveau %d" % int(piece.level))
+	# Le nom et le niveau sont déjà affichés en tête de la carte : seulement les affixes.
+	var lines := []
 	for a in piece.affixes:
 		lines.append(affix_text(a))
 	return "\n".join(lines)
