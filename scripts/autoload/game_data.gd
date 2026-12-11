@@ -570,10 +570,14 @@ func reject_contract(index: int) -> bool:
 
 ## Collection complète.
 func gear_collection() -> Array:
-	var list: Array = data.get("gear", [])
+	var list = data.get("gear", [])
 	if not list is Array:
 		list = []
 		data["gear"] = list
+	# L'amulette a brièvement été une famille : ces pièces deviennent des anneaux.
+	for piece in list:
+		if piece.get("slot", "") == "amulet":
+			piece["slot"] = "ring"
 	return list
 
 
@@ -586,8 +590,8 @@ func gear_by_uid(uid: int) -> Dictionary:
 
 
 ## Un emplacement par famille d'objet, dans l'ordre de Gear.SLOTS.
-const GEAR_SLOT_COUNT := 5
-const GEAR_FAMILIES := ["weapon", "helmet", "armor", "amulet", "talisman"]
+const GEAR_FAMILIES := ["weapon", "helmet", "armor", "ring", "ring", "talisman"]
+const GEAR_SLOT_COUNT := 6
 
 
 ## Emplacements bruts d'une classe ([{"uid": n}, ...]) : l'emplacement k reçoit la
@@ -605,9 +609,11 @@ func _gear_slots(class_id: String) -> Array:
 		var piece := gear_by_uid(int(e.get("uid", 0)))
 		if piece.is_empty():
 			continue
-		var k := GEAR_FAMILIES.find(str(piece.get("slot", "")))
-		if k >= 0 and int(equipped[k].uid) == 0:
-			equipped[k] = {"uid": int(piece.uid)}
+		# Premier emplacement libre de la famille (deux pour les anneaux).
+		for k in GEAR_SLOT_COUNT:
+			if GEAR_FAMILIES[k] == str(piece.get("slot", "")) and int(equipped[k].uid) == 0:
+				equipped[k] = {"uid": int(piece.uid)}
+				break
 	all[class_id] = equipped
 	return equipped
 
@@ -636,6 +642,11 @@ func set_gear_equipped(class_id: String, index: int, uid: int) -> void:
 			if cls != "" and cls != class_id:
 				return
 	var equipped := _gear_slots(class_id)
+	# Une même pièce ne peut pas occuper deux emplacements (les deux anneaux).
+	if uid != 0:
+		for k in GEAR_SLOT_COUNT:
+			if k != index and int(equipped[k].get("uid", 0)) == uid:
+				equipped[k] = {"uid": 0}
 	equipped[index] = {"uid": uid}
 	save_data()
 

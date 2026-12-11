@@ -614,7 +614,7 @@ func _inspect(class_id: String) -> void:
 
 	# Objets portés : une pièce par famille.
 	_inspect_box.add_child(_section("Objets portés"))
-	_inspect_box.add_child(_wrapped("Une pièce par emplacement : arme, casque, armure, amulette, talisman.", 13, UI.BONE_DIM))
+	_inspect_box.add_child(_wrapped("Arme, casque, armure, deux anneaux et talisman : jamais deux fois la même pièce.", 13, UI.BONE_DIM))
 	var gear_equipped := GameData.gear_equipped(class_id)
 	var gear_grid := GridContainer.new()
 	gear_grid.columns = 2
@@ -622,7 +622,7 @@ func _inspect(class_id: String) -> void:
 	gear_grid.add_theme_constant_override("v_separation", 6)
 	for slot_index in range(GameData.GEAR_SLOT_COUNT):
 		var piece: Dictionary = gear_equipped[slot_index]
-		var fam: String = Gear.SLOTS[slot_index]
+		var fam: String = Gear.EQUIP_SLOTS[slot_index]
 		var label_text := "%s : %s" % [Gear.SLOT_NAMES[fam], "—" if piece.is_empty() else str(piece.get("name", ""))]
 		var slot_btn := UI.button(label_text, Vector2(0, 34))
 		slot_btn.add_theme_font_size_override("font_size", 15)
@@ -1116,7 +1116,7 @@ func _build_gear_picker_view() -> Control:
 	var title := UI.label("CHOISIR UN OBJET PORTÉ", 28, UI.GOLD)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
-	var sub := UI.label("Une seule pièce par famille : arme, casque, armure, amulette, talisman.", 15, UI.BONE_DIM)
+	var sub := UI.label("Une pièce par emplacement : arme, casque, armure, deux anneaux, talisman.", 15, UI.BONE_DIM)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(sub)
 
@@ -1149,7 +1149,7 @@ func _refresh_gear_picker_view() -> void:
 	var equipped_uids := []
 	for p in equipped:
 		equipped_uids.append(int(p.get("uid", 0)))
-	var pick_family: String = Gear.SLOTS[_gear_pick_index]
+	var pick_family: String = Gear.EQUIP_SLOTS[_gear_pick_index]
 
 	# Option Aucun.
 	var none_btn := UI.button("Aucun", Vector2(0, 40))
@@ -1166,8 +1166,11 @@ func _refresh_gear_picker_view() -> void:
 			var cls: String = piece.get("cls", "")
 			if cls != "" and cls != class_id:
 				continue
-		# Exclut la même famille que l'autre emplacement.
+		# Seulement la famille de l'emplacement, sans la pièce portée ailleurs (2e anneau).
 		if piece.get("slot", "") != pick_family:
+			continue
+		var puid := int(piece.get("uid", 0))
+		if puid in equipped_uids and puid != equipped_uids[_gear_pick_index]:
 			continue
 		var card := PanelContainer.new()
 		card.add_theme_stylebox_override("panel", UI.box_style(Color(0.07, 0.065, 0.06, 0.95), Color(0.25, 0.2, 0.14)))

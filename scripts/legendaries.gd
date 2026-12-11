@@ -26,7 +26,7 @@ const LIST := [
 	 "desc": "Un ennemi tué par une âme a 25 % de chances d'en relâcher une nouvelle."},
 	{"id": "hanged_boots", "name": "Bottes du pendu", "cls": "", "slot": "armor",
 	 "desc": "Le dash laisse une traînée de feu."},
-	{"id": "perjury_ring", "name": "Anneau du parjure", "cls": "", "slot": "talisman",
+	{"id": "perjury_ring", "name": "Anneau du parjure", "cls": "", "slot": "ring",
 	 "desc": "Dégâts +35 %, PV max −35 %."},
 	{"id": "soul_lantern", "name": "Lanterne des âmes", "cls": "", "slot": "talisman",
 	 "desc": "Chaque âme d'XP ramassée rend 0,2 PV."},

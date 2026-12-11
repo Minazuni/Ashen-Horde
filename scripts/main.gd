@@ -264,9 +264,12 @@ func _test_gear(n: int) -> void:
 	var used := []
 	for piece in GameData.gear_collection():
 		var fam: String = piece.get("slot", "")
+		var k := Gear.EQUIP_SLOTS.find(fam)
 		if fam in used:
+			k = Gear.EQUIP_SLOTS.rfind(fam) if used.count(fam) == 1 and fam == "ring" else -1
+		if k < 0:
 			continue
-		GameData.set_gear_equipped(GameData.selected_class, Gear.SLOTS.find(fam), int(piece.get("uid", 0)))
+		GameData.set_gear_equipped(GameData.selected_class, k, int(piece.get("uid", 0)))
 		used.append(fam)
 
 

@@ -6,9 +6,11 @@ const Upgrades := preload("res://scripts/upgrades.gd")
 
 ## Familles d'objets portés. L'objet actif de F reste à part.
 ## Familles d'objets portés, dans l'ordre des emplacements (une pièce par famille).
-const SLOTS := ["weapon", "helmet", "armor", "amulet", "talisman"]
-const SLOT_NAMES := {"weapon": "Arme", "helmet": "Casque", "armor": "Armure", "amulet": "Amulette", "talisman": "Talisman"}
-const SLOT_PLURALS := {"weapon": "Armes", "helmet": "Casques", "armor": "Armures", "amulet": "Amulettes", "talisman": "Talismans"}
+const SLOTS := ["weapon", "helmet", "armor", "ring", "talisman"]
+## Emplacements portés : un par famille, sauf les anneaux (deux).
+const EQUIP_SLOTS := ["weapon", "helmet", "armor", "ring", "ring", "talisman"]
+const SLOT_NAMES := {"weapon": "Arme", "helmet": "Casque", "armor": "Armure", "ring": "Anneau", "talisman": "Talisman"}
+const SLOT_PLURALS := {"weapon": "Armes", "helmet": "Casques", "armor": "Armures", "ring": "Anneaux", "talisman": "Talismans"}
 
 ## Bases par famille. `weight` sert au tirage aléatoire.
 const BASES := [
@@ -32,12 +34,14 @@ const BASES := [
 	{"id": "casque_cornu", "name": "Casque cornu", "slot": "helmet", "weight": 10},
 	{"id": "couronne_epines", "name": "Couronne d'épines", "slot": "helmet", "weight": 10},
 	{"id": "masque_os", "name": "Masque d'os", "slot": "helmet", "weight": 10},
-	## Amulettes
-	{"id": "amulette_veilleur", "name": "Amulette du veilleur", "slot": "amulet", "weight": 10},
-	{"id": "collier_dents", "name": "Collier de dents", "slot": "amulet", "weight": 10},
-	{"id": "medaillon_terni", "name": "Médaillon terni", "slot": "amulet", "weight": 10},
-	{"id": "pendentif_cendre", "name": "Pendentif de cendre", "slot": "amulet", "weight": 10},
-	{"id": "chapelet_noir", "name": "Chapelet noir", "slot": "amulet", "weight": 10},
+	## Anneaux
+	{"id": "anneau_veilleur", "name": "Anneau du veilleur", "slot": "ring", "weight": 10},
+	{"id": "chevaliere_ternie", "name": "Chevalière ternie", "slot": "ring", "weight": 10},
+	{"id": "anneau_os", "name": "Anneau d'os", "slot": "ring", "weight": 10},
+	{"id": "alliance_brisee", "name": "Alliance brisée", "slot": "ring", "weight": 10},
+	{"id": "sceau_noir", "name": "Sceau noir", "slot": "ring", "weight": 10},
+	## Talismans
+	{"id": "amulette_veilleur", "name": "Amulette du veilleur", "slot": "talisman", "weight": 10},
 	## Talismans
 	{"id": "anneau_cendres", "name": "Anneau de cendres", "slot": "talisman", "weight": 10},
 	{"id": "breloque_os", "name": "Breloque d'os", "slot": "talisman", "weight": 10},
@@ -59,17 +63,17 @@ const AFFIXES := [
 	{"id": "speed", "name": "Vitesse", "min": 3.0, "max": 8.0, "slots": ["armor"], "kind": "pct", "upgrade": "speed"},
 	{"id": "regen", "name": "Régénération", "min": 0.2, "max": 0.6, "slots": ["armor", "helmet"], "kind": "flat", "upgrade": "regen"},
 	{"id": "cooldown", "name": "Recharge des compétences", "min": 3.0, "max": 8.0, "slots": ["talisman", "helmet"], "kind": "pct", "upgrade": "cooldown"},
-	{"id": "skill_power", "name": "Maîtrise", "min": 4.0, "max": 10.0, "slots": ["talisman", "amulet"], "kind": "pct", "upgrade": "skill_power"},
-	{"id": "magnet", "name": "Ramassage", "min": 10.0, "max": 25.0, "slots": ["talisman", "amulet"], "kind": "pct", "upgrade": "magnet"},
-	{"id": "xp_gain", "name": "XP", "min": 4.0, "max": 10.0, "slots": ["talisman", "amulet"], "kind": "pct", "upgrade": "xp_gain"},
-	{"id": "fire_damage", "name": "Dégâts de feu", "min": 5.0, "max": 12.0, "slots": ["weapon", "talisman", "amulet"], "kind": "pct", "element": "fire"},
-	{"id": "ice_damage", "name": "Dégâts de gel", "min": 5.0, "max": 12.0, "slots": ["weapon", "talisman", "amulet"], "kind": "pct", "element": "ice"},
-	{"id": "poison_damage", "name": "Dégâts de poison", "min": 5.0, "max": 12.0, "slots": ["weapon", "talisman", "amulet"], "kind": "pct", "element": "poison"},
-	{"id": "chaos_damage", "name": "Dégâts de chaos", "min": 5.0, "max": 12.0, "slots": ["weapon", "talisman", "amulet"], "kind": "pct", "element": "chaos"},
-	{"id": "fire_pen", "name": "Pénétration de résistance au feu", "min": 4.0, "max": 10.0, "slots": ["weapon", "talisman", "amulet"], "kind": "pct", "element": "fire", "pen": true},
-	{"id": "ice_pen", "name": "Pénétration de résistance au gel", "min": 4.0, "max": 10.0, "slots": ["weapon", "talisman", "amulet"], "kind": "pct", "element": "ice", "pen": true},
-	{"id": "poison_pen", "name": "Pénétration de résistance au poison", "min": 4.0, "max": 10.0, "slots": ["weapon", "talisman", "amulet"], "kind": "pct", "element": "poison", "pen": true},
-	{"id": "chaos_pen", "name": "Pénétration de résistance au chaos", "min": 4.0, "max": 10.0, "slots": ["weapon", "talisman", "amulet"], "kind": "pct", "element": "chaos", "pen": true},
+	{"id": "skill_power", "name": "Maîtrise", "min": 4.0, "max": 10.0, "slots": ["talisman", "ring"], "kind": "pct", "upgrade": "skill_power"},
+	{"id": "magnet", "name": "Ramassage", "min": 10.0, "max": 25.0, "slots": ["talisman", "ring"], "kind": "pct", "upgrade": "magnet"},
+	{"id": "xp_gain", "name": "XP", "min": 4.0, "max": 10.0, "slots": ["talisman", "ring"], "kind": "pct", "upgrade": "xp_gain"},
+	{"id": "fire_damage", "name": "Dégâts de feu", "min": 5.0, "max": 12.0, "slots": ["weapon", "talisman", "ring"], "kind": "pct", "element": "fire"},
+	{"id": "ice_damage", "name": "Dégâts de gel", "min": 5.0, "max": 12.0, "slots": ["weapon", "talisman", "ring"], "kind": "pct", "element": "ice"},
+	{"id": "poison_damage", "name": "Dégâts de poison", "min": 5.0, "max": 12.0, "slots": ["weapon", "talisman", "ring"], "kind": "pct", "element": "poison"},
+	{"id": "chaos_damage", "name": "Dégâts de chaos", "min": 5.0, "max": 12.0, "slots": ["weapon", "talisman", "ring"], "kind": "pct", "element": "chaos"},
+	{"id": "fire_pen", "name": "Pénétration de résistance au feu", "min": 4.0, "max": 10.0, "slots": ["weapon", "talisman", "ring"], "kind": "pct", "element": "fire", "pen": true},
+	{"id": "ice_pen", "name": "Pénétration de résistance au gel", "min": 4.0, "max": 10.0, "slots": ["weapon", "talisman", "ring"], "kind": "pct", "element": "ice", "pen": true},
+	{"id": "poison_pen", "name": "Pénétration de résistance au poison", "min": 4.0, "max": 10.0, "slots": ["weapon", "talisman", "ring"], "kind": "pct", "element": "poison", "pen": true},
+	{"id": "chaos_pen", "name": "Pénétration de résistance au chaos", "min": 4.0, "max": 10.0, "slots": ["weapon", "talisman", "ring"], "kind": "pct", "element": "chaos", "pen": true},
 ]
 
 ## Correspondance nom de gardien -> ressource boss.
