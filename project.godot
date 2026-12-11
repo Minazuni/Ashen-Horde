@@ -14,6 +14,7 @@ config/windows_native_icon="res://icon.ico"
 
 [autoload]
 
+TestGuard="*res://scripts/autoload/test_guard.gd"
 InputSetup="*res://scripts/autoload/input_setup.gd"
 GameData="*res://scripts/autoload/game_data.gd"
 Sound="*res://scripts/autoload/sound.gd"

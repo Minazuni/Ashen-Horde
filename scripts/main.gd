@@ -1574,7 +1574,9 @@ func _run_mp_test(net: Node) -> void:
 	# Le test ne garde pas son pseudo de test dans la sauvegarde.
 	GameData.data["player_name"] = Net.get_meta("test_saved_name", "")
 	GameData.save_data()
-	await get_tree().create_timer(1.0, true).timeout
+	# L'hôte part en dernier : si l'invité perdait l'hôte avant de finir, il reviendrait
+	# au titre (et le garde-fou des tests le fermerait en échec, code 3).
+	await get_tree().create_timer(3.0 if host else 1.0, true).timeout
 	Net.leave()
 	get_tree().quit()
 

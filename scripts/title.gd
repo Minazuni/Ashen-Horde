@@ -2023,7 +2023,7 @@ func _mp_test_lobby(as_host: bool) -> void:
 	GameData.data["player_name"] = "Hote" if as_host else "Invite"
 	GameData.selected_class = "knight" if as_host else "pyro"
 	if as_host:
-		Net.host(Net.DEFAULT_PORT + 7)
+		Net.host(_test_port())
 		for i in 200:
 			await get_tree().create_timer(0.1).timeout
 			if Net.players.size() >= 2:
@@ -2033,12 +2033,19 @@ func _mp_test_lobby(as_host: bool) -> void:
 		Net.start_game()
 	else:
 		await get_tree().create_timer(1.0).timeout
-		Net.join("127.0.0.1", Net.DEFAULT_PORT + 7)
+		Net.join("127.0.0.1", _test_port())
 		for i in 100:
 			await get_tree().create_timer(0.1).timeout
 			if Net.players.size() >= 2:
 				break
 		print("MP joined players=%d class=%s" % [Net.players.size(), Net.players.get(Net.my_id(), {}).get("class", "?")])
+
+
+## Port des tests multijoueur : --test-port=<n> (choisi par tools/lancer_test.ps1 pour
+## que deux tests lancés en même temps ne se rejoignent pas), sinon DEFAULT_PORT + 7.
+func _test_port() -> int:
+	var v := int(preload("res://scripts/bench.gd").arg_value("test-port", "0"))
+	return v if v > 0 else Net.DEFAULT_PORT + 7
 
 
 ## Banc d'essai multijoueur (voir bench.gd) : l'hôte attend `players - 1` invités sur
@@ -2050,7 +2057,7 @@ func _mp_bench_lobby(players: int) -> void:
 	var ranged := ["pyro", "ranger", "warden", "wraith", "necro"]
 	GameData.selected_class = preload("res://scripts/bench.gd").arg_value("class", ranged[OS.get_process_id() % ranged.size()])
 	if as_host:
-		Net.host(Net.DEFAULT_PORT + 7)
+		Net.host(_test_port())
 		for i in 600:
 			await get_tree().create_timer(0.1).timeout
 			if Net.players.size() >= players:
@@ -2060,4 +2067,4 @@ func _mp_bench_lobby(players: int) -> void:
 		Net.start_game()
 	else:
 		await get_tree().create_timer(1.0).timeout
-		Net.join("127.0.0.1", Net.DEFAULT_PORT + 7)
+		Net.join("127.0.0.1", _test_port())
