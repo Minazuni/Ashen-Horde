@@ -10,6 +10,7 @@ const BLOOD := Color(0.62, 0.08, 0.06)
 const ORB_SHADER := preload("res://shaders/hud_orb.gdshader")
 const ORB_FRAME := preload("res://assets/textures/ui/orb_frame.png")
 const SLOT_FRAME := preload("res://assets/textures/ui/slot_frame.png")
+const PARTY_FRAME := preload("res://assets/textures/ui/party_frame.png")
 const Draw := preload("res://scripts/hud_draw.gd")
 
 
@@ -246,15 +247,23 @@ class Slot extends Control:
 # ---------------------------------------------------------------- fiche d'allié
 
 class PartyCard extends Control:
-	## Allié en multijoueur : couleur de classe, nom, niveau, barre de vie ;
-	## à terre, la barre devient la jauge de relève.
+	## Allié en multijoueur, sur un cadre généré : portrait de sa classe dans le
+	## médaillon, nom et niveau sur la plaque, vie dans la fente ; à terre, le
+	## portrait s'assombrit et un anneau vert montre la relève.
+	const WIDTH := 220.0
+	# Repères du cadre (part de la largeur / hauteur de l'image).
+	const PORTRAIT_C := Vector2(0.1786, 0.4774)
+	const PORTRAIT_R := 0.118
+	const NAME_RECT := Rect2(0.345, 0.32, 0.595, 0.20)
+	const BAR_RECT := Rect2(0.3378, 0.5573, 0.6019, 0.1007)
 	var _data := {}
 
 	func _init() -> void:
-		custom_minimum_size = Vector2(240, 40)
+		var h := WIDTH * PARTY_FRAME.get_height() / PARTY_FRAME.get_width()
+		custom_minimum_size = Vector2(WIDTH, h)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	## d : name, class_name, color, hp (0..1), level, down, revive (0..1)
+	## d : name, class, color, hp (0..1), level, down, revive (0..1), portrait (Texture2D)
 	func set_data(d: Dictionary) -> void:
 		var snapped := d.duplicate()
 		snapped.hp = snappedf(d.get("hp", 1.0), 0.01)
@@ -263,35 +272,64 @@ class PartyCard extends Control:
 			_data = snapped
 			queue_redraw()
 
+	func _r(r: Rect2) -> Rect2:
+		var s := custom_minimum_size
+		return Rect2(r.position * s, r.size * s)
+
 	func _draw() -> void:
 		if _data.is_empty():
 			return
-		var w := size.x
+		var s := custom_minimum_size
 		var col: Color = _data.get("color", GOLD)
 		var down: bool = _data.get("down", false)
-		draw_rect(Rect2(0, 0, w, 40), Color(0.03, 0.025, 0.02, 0.72))
-		draw_rect(Rect2(0, 0, 4, 40), Color(1.0, 0.3, 0.25) if down else col)
-		draw_rect(Rect2(0, 0, w, 40), Color(0.55, 0.42, 0.24, 0.8), false, 1.0)
-		var font := ThemeDB.fallback_font
-		var name_col := Color(1.0, 0.4, 0.35) if down else col.lerp(Color.WHITE, 0.45)
-		draw_string_outline(font, Vector2(10, 16), _data.get("name", "?"), HORIZONTAL_ALIGNMENT_LEFT, w * 0.5, 14, 4, Color.BLACK)
-		draw_string(font, Vector2(10, 16), _data.get("name", "?"), HORIZONTAL_ALIGNMENT_LEFT, w * 0.5, 14, name_col)
-		var lvl := "%s · niv. %d" % [_data.get("class", ""), _data.get("level", 1)]
-		draw_string(font, Vector2(w - 8 - font.get_string_size(lvl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x, 15), lvl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, BONE_DIM)
-		var bar := Rect2(10, 23, w - 20, 10)
-		draw_rect(bar, Color(0, 0, 0, 0.85))
+		var hp: float = _data.get("hp", 1.0)
+		var c := PORTRAIT_C * s
+		var r := PORTRAIT_R * s.x
+		# Portrait (ou disque teinté en attendant le rendu).
+		draw_circle(c, r, col.darkened(0.75))
+		var tex: Texture2D = _data.get("portrait", null)
+		if tex:
+			var pts := PackedVector2Array()
+			var uvs := PackedVector2Array()
+			for i in 32:
+				var a := TAU * i / 32.0
+				var v := Vector2(cos(a), sin(a))
+				pts.append(c + v * r)
+				uvs.append(Vector2(0.5, 0.5) + v * 0.5)
+			var tint := Color(0.45, 0.25, 0.22) if down else Color.WHITE
+			draw_polygon(pts, PackedColorArray([tint]), uvs, tex)
+		# Bas de vie : le médaillon rougit.
+		if not down and hp < 0.3:
+			draw_circle(c, r, Color(0.9, 0.05, 0.0, 0.25))
+		# Barre de vie dans la fente du cadre.
+		var bar := _r(BAR_RECT).grow(-1.5)
+		draw_rect(bar, Color(0.02, 0.015, 0.01, 0.95))
 		if down:
 			var rv: float = _data.get("revive", 0.0)
 			draw_rect(Rect2(bar.position, Vector2(bar.size.x * rv, bar.size.y)), Color(0.45, 0.95, 0.45))
-			Draw.text(self, "À TERRE · relève %d %%" % roundi(rv * 100.0) if rv > 0.0 else "À TERRE · va le relever", bar.get_center(), 11, Color(1, 0.85, 0.8), 3)
 		else:
-			var hp: float = _data.get("hp", 1.0)
-			var hp_col := Color(0.85, 0.15, 0.1).lerp(Color(0.75, 0.1, 0.08), 0.0)
-			if hp < 0.3:
-				hp_col = Color(1.0, 0.25, 0.1)
+			var hp_col := Color(0.8, 0.1, 0.07) if hp >= 0.3 else Color(1.0, 0.3, 0.1)
 			draw_rect(Rect2(bar.position, Vector2(bar.size.x * hp, bar.size.y)), hp_col)
-			draw_rect(Rect2(bar.position, Vector2(bar.size.x * hp, 3)), Color(1, 1, 1, 0.18))
-			Draw.text(self, "%d %%" % roundi(hp * 100.0), bar.get_center(), 10, BONE, 3)
+			draw_rect(Rect2(bar.position, Vector2(bar.size.x * hp, bar.size.y * 0.35)), Color(1, 1, 1, 0.15))
+		draw_texture_rect(PARTY_FRAME, Rect2(Vector2.ZERO, s), false)
+		# Anneau de relève autour du médaillon.
+		if down:
+			Draw.arc(self, c, r + 2.0, _data.get("revive", 0.0), Color(0.45, 0.95, 0.45), 3.0)
+		# Nom (couleur de classe) et niveau sur la plaque.
+		var nr := _r(NAME_RECT)
+		var font := ThemeDB.fallback_font
+		var name_col := Color(1.0, 0.4, 0.35) if down else col.lerp(Color.WHITE, 0.45)
+		var base_y := nr.position.y + nr.size.y * 0.5 + 5
+		var lvl := str(_data.get("level", 1))
+		var lvl_w := font.get_string_size(lvl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		draw_string_outline(font, Vector2(nr.position.x + 4, base_y), _data.get("name", "?"), HORIZONTAL_ALIGNMENT_LEFT, nr.size.x - lvl_w - 14, 13, 4, Color.BLACK)
+		draw_string(font, Vector2(nr.position.x + 4, base_y), _data.get("name", "?"), HORIZONTAL_ALIGNMENT_LEFT, nr.size.x - lvl_w - 14, 13, name_col)
+		draw_string_outline(font, Vector2(nr.end.x - lvl_w - 4, base_y), lvl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color.BLACK)
+		draw_string(font, Vector2(nr.end.x - lvl_w - 4, base_y), lvl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, GOLD)
+		# Sous la fente : état à terre, sinon pourcentage discret.
+		var under := Vector2(bar.get_center().x, bar.end.y + 9)
+		if down:
+			Draw.text(self, "À TERRE · va le relever" if _data.get("revive", 0.0) <= 0.0 else "Relève %d %%" % roundi(_data.revive * 100.0), under, 11, Color(1, 0.5, 0.45), 3)
 
 
 # ---------------------------------------------------------------- bonus temporaire

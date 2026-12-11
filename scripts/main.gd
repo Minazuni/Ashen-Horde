@@ -542,7 +542,7 @@ func _run_hud_test() -> void:
 	var ids := ["knight", "ranger", "pyro", "knight", "ranger"]
 	for i in 5:
 		var c := GameData.get_class_data(ids[i])
-		allies.append({"name": names[i], "class": c.name.split(" ")[0], "color": c.ember,
+		allies.append({"name": names[i], "class_id": ids[i], "color": c.ember,
 			"hp": [1.0, 0.62, 0.18, 0.0, 0.85][i], "level": 3 + i, "down": i == 3, "revive": 0.4})
 	_hud.update_party(allies)
 	_hud.update_xp(_player.xp_to_next * 2 / 3, _player.xp_to_next, 4)
@@ -558,6 +558,7 @@ func _run_hud_test() -> void:
 	await get_tree().create_timer(1.2).timeout
 	_player.dash_left = 0
 	_player.dash_progress = 0.2
+	_hud.update_party(allies)  # portraits rendus entre-temps
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_save_screenshot("hud_full.png")

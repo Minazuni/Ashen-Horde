@@ -65,6 +65,7 @@ var _buff_chips := {}
 var _buff_max := {}
 var _party_box: VBoxContainer
 var _party_cards: Array = []
+var _portraits: Node
 var _event_root: Control
 var _event_title: Label
 var _event_bar: ProgressBar
@@ -607,6 +608,9 @@ func _build_event_ui() -> void:
 
 ## `allies` : liste de fiches (voir hud_widgets.gd, PartyCard.set_data).
 func update_party(allies: Array) -> void:
+	for a in allies:
+		if a.has("class_id"):
+			a["portrait"] = _portraits.get_portrait(a.class_id)
 	while _party_cards.size() < allies.size():
 		var card := W.PartyCard.new()
 		_party_box.add_child(card)
@@ -620,10 +624,12 @@ func update_party(allies: Array) -> void:
 
 func _build_party_ui() -> void:
 	_party_box = VBoxContainer.new()
-	_party_box.add_theme_constant_override("separation", 4)
+	_party_box.add_theme_constant_override("separation", -18)
 	_party_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_party_box)
-	_party_box.position = Vector2(18, 42)
+	_party_box.position = Vector2(8, 30)
+	_portraits = preload("res://scripts/hud_portraits.gd").new()
+	add_child(_portraits)
 
 
 # ---------- Cendres et Braises ----------

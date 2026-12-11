@@ -477,8 +477,7 @@ func _refresh_allies() -> void:
 	for r in remotes.values():
 		if not is_instance_valid(r):
 			continue
-		var c := GameData.get_class_data(r.class_id)
-		cards.append({"name": r.player_name, "class": c.name.split(" ")[0], "color": r.ember,
+		cards.append({"name": r.player_name, "class_id": r.class_id, "color": r.ember,
 			"hp": r.health / maxf(r.max_health, 1.0), "level": r.level, "down": r.is_dead,
 			"revive": r.revive_progress / r.REVIVE_TIME})
 	hud.update_party(cards)
