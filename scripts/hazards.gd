@@ -4,6 +4,7 @@ const Terrain := preload("res://scripts/terrain.gd")
 ## - "bolt" : projectile lumineux en ligne droite (aucune lumière, aucune physique :
 ##   une simple distance au joueur local à chaque image) ; 45 au plus en même temps ;
 ## - "zone" : cercle annoncé au sol qui se remplit, puis explose ;
+## - "pool" : flaque au sol qui dure et blesse périodiquement ;
 ## - "puff" : nuage de fumée (disparition, apparition).
 ##
 ## Multijoueur : l'hôte décide (IA), chaque machine rejoue le danger et ne
@@ -12,6 +13,8 @@ const Terrain := preload("res://scripts/terrain.gd")
 const Explosion := preload("res://scripts/explosion.gd")
 const DEATH_FX := preload("res://scenes/death_puff.tscn")
 const MAX_BOLTS := 45
+## Plafond de zones/flaques au sol pour préserver les performances.
+const MAX_ZONES := 40
 
 var kind := "bolt"
 var color := Color(1, 0.3, 0.2)
@@ -23,6 +26,11 @@ var radius := 0.35
 var lifetime := 4.0
 ## Zone : rayon au sol et délai avant l'explosion.
 var delay := 1.0
+## Zone : part des PV max du joueur (0 si non défini).
+var pct := 0.0
+## Flaque : durée de vie et dégâts en fraction des PV max par seconde.
+var duration := 0.0
+var dps_pct := 0.0
 
 var _player: Node3D
 var _time := 0.0
@@ -30,6 +38,10 @@ var _fill: MeshInstance3D
 var _alt := 1.0
 static var _meshes := {}
 static var _mats := {}
+## Matériaux uniques pour la flaque (alpha pulsée / estompée).
+var _pool_mat_ring: StandardMaterial3D
+var _pool_mat_fill: StandardMaterial3D
+var _pool_tick_timer := 0.0
 
 
 # ---------- création (hôte ou solo) ----------
@@ -43,6 +55,16 @@ static func bolt(tree: SceneTree, from: Vector3, dir: Vector3, spd: float, dmg: 
 ## Cercle annoncé au sol (`wait` secondes), puis explosion de rayon `r`.
 static func zone(tree: SceneTree, pos: Vector3, r: float, wait: float, dmg: float, col: Color) -> void:
 	_emit(tree, "zone", [Vector3(pos.x, Terrain.height(pos.x, pos.z), pos.z), r, wait, dmg, col])
+
+
+## Cercle annoncé au sol avec dégâts en pourcentage des PV max du joueur.
+static func zone_pct(tree: SceneTree, pos: Vector3, r: float, wait: float, pct: float, col: Color) -> void:
+	_emit(tree, "zone", [Vector3(pos.x, Terrain.height(pos.x, pos.z), pos.z), r, wait, 0.0, col, pct])
+
+
+## Flaque au sol qui dure `duration` secondes et blesse périodiquement.
+static func pool(tree: SceneTree, pos: Vector3, r: float, duration: float, dps_pct: float, col: Color) -> void:
+	_emit(tree, "pool", [Vector3(pos.x, Terrain.height(pos.x, pos.z), pos.z), r, duration, dps_pct, col])
 
 
 static func puff(tree: SceneTree, pos: Vector3) -> void:
@@ -74,6 +96,8 @@ static func spawn(tree: SceneTree, k: String, args: Array) -> void:
 			h.radius = args[5]
 			scene.add_child(h)
 		"zone":
+			if tree.get_node_count_in_group("hazard_zones") >= MAX_ZONES:
+				return
 			var h = load("res://scripts/hazards.gd").new()
 			h.kind = "zone"
 			h.position = args[0]
@@ -81,7 +105,22 @@ static func spawn(tree: SceneTree, k: String, args: Array) -> void:
 			h.delay = maxf(args[2], 0.01)
 			h.damage = args[3]
 			h.color = args[4]
+			if args.size() >= 6:
+				h.pct = args[5]
 			scene.add_child(h)
+			h.add_to_group("hazard_zones")
+		"pool":
+			if tree.get_node_count_in_group("hazard_zones") >= MAX_ZONES:
+				return
+			var h = load("res://scripts/hazards.gd").new()
+			h.kind = "pool"
+			h.position = args[0]
+			h.radius = args[1]
+			h.duration = args[2]
+			h.dps_pct = args[3]
+			h.color = args[4]
+			scene.add_child(h)
+			h.add_to_group("hazard_zones")
 		"puff":
 			var fx := DEATH_FX.instantiate()
 			fx.position = args[0] + Vector3.UP * 0.8
@@ -110,21 +149,31 @@ func _ready() -> void:
 		var up := Terrain.normal(position.x, position.z)
 		var side := up.cross(Vector3.FORWARD).normalized()
 		basis = Basis(side, up, side.cross(up)).orthonormalized()
-		# Anneau extérieur fixe et disque intérieur qui grandit jusqu'à l'explosion.
+		# Anneau extérieur fixe et disque intérieur.
 		var ring := MeshInstance3D.new()
 		ring.mesh = _disc()
-		ring.material_override = _flat(Color(color, 0.18))
-		ring.scale = Vector3(radius, 1.0, radius)
 		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		ring.position.y = 0.04
 		add_child(ring)
 		_fill = MeshInstance3D.new()
 		_fill.mesh = _disc()
-		_fill.material_override = _flat(Color(color, 0.32))
-		_fill.scale = Vector3(0.01, 1.0, 0.01)
 		_fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_fill.position.y = 0.05
 		add_child(_fill)
+		if kind == "pool":
+			# Flaque : disque intérieur à pleine taille, alpha pulsée.
+			_pool_mat_ring = _flat(Color(color, 0.18)).duplicate()
+			_pool_mat_fill = _flat(Color(color, 0.32)).duplicate()
+			ring.material_override = _pool_mat_ring
+			_fill.material_override = _pool_mat_fill
+			ring.scale = Vector3(radius, 1.0, radius)
+			_fill.scale = Vector3(radius, 1.0, radius)
+		else:
+			# Zone : anneau fixe, disque grandissant.
+			ring.material_override = _flat(Color(color, 0.18))
+			_fill.material_override = _flat(Color(color, 0.32))
+			ring.scale = Vector3(radius, 1.0, radius)
+			_fill.scale = Vector3(0.01, 1.0, 0.01)
 
 
 func _physics_process(delta: float) -> void:
@@ -140,6 +189,32 @@ func _physics_process(delta: float) -> void:
 			_player.take_damage(damage)
 			queue_free()
 		return
+	if kind == "pool":
+		# Armement : pâle et inoffensif pendant 0.8 s.
+		var armed := _time >= 0.8
+		var remaining := duration - _time
+		var fade := 1.0
+		if remaining < 0.6:
+			fade = maxf(remaining / 0.6, 0.0)
+		var alpha_mod := fade
+		if not armed:
+			alpha_mod *= 0.5
+		else:
+			# Pulse doucement.
+			alpha_mod *= 0.8 + 0.2 * sin(_time * 5.0)
+		_pool_mat_ring.albedo_color.a = 0.18 * alpha_mod
+		_pool_mat_fill.albedo_color.a = 0.32 * alpha_mod
+
+		if armed:
+			_pool_tick_timer -= delta
+			if _pool_tick_timer <= 0.0:
+				_pool_tick_timer = 0.5
+				if _hits_player(radius, 1.8):
+					_player.take_damage(_player.max_health * dps_pct * 0.5)
+		if _time >= duration:
+			queue_free()
+		return
+	# Zone
 	var t := clampf(_time / delay, 0.0, 1.0)
 	_fill.scale = Vector3(radius * t, 1.0, radius * t)
 	if _time >= delay:
@@ -152,7 +227,8 @@ func _physics_process(delta: float) -> void:
 		fx.position = global_position
 		get_parent().add_child(fx)
 		if _hits_player(radius, 1.8):
-			_player.take_damage(damage)
+			var dmg := maxf(damage, pct * _player.max_health)
+			_player.take_damage(dmg)
 		queue_free()
 
 

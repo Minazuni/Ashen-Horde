@@ -1,6 +1,7 @@
 extends Node3D
 const Terrain := preload("res://scripts/terrain.gd")
 const Braises := preload("res://scripts/braises.gd")
+const Pressure := preload("res://scripts/pressure.gd")
 ## Fait apparaître des ennemis en cercle autour du joueur.
 ## Le rythme et la taille des vagues augmentent avec le temps ; la zone en cours
 ## multiplie la vie, la vitesse, les dégâts, le rythme et l'XP des ennemis.
@@ -18,12 +19,19 @@ signal enemy_spawned(enemy: Node3D)
 ## (Basse, Moyenne, Haute, Ultra). Les morts-vivants sont dessinés par le GPU
 ## (enemy_renderer.gd) : ce sont surtout leur déplacement et le réseau qui coûtent.
 const ENEMY_CAPS := [50, 70, 90, 110]
-## Le plafond grandit avec le temps : CAP_START de sa valeur au début, CAP_END au bout
-## de CAP_RAMP secondes. Chaque joueur en plus l'augmente de CAP_PER_PLAYER.
+## Le plafond grandit avec la durée de la partie (pas celle de la zone, remise à zéro
+## à chaque portail) : CAP_START de sa valeur au début, CAP_END au bout de CAP_RAMP
+## secondes, puis + CAP_LATE_GAIN toutes les CAP_LATE_STEP secondes jusqu'à CAP_LATE_MAX.
+## Chaque joueur en plus l'augmente de CAP_PER_PLAYER.
 const CAP_START := 0.55
 const CAP_END := 1.3
-const CAP_RAMP := 1500.0
+const CAP_RAMP := 600.0
+const CAP_LATE_GAIN := 0.5
+const CAP_LATE_STEP := 600.0
+const CAP_LATE_MAX := 2.0
 const CAP_PER_PLAYER := 0.2
+## Plafond absolu (joueurs compris) pour protéger les performances.
+const HARD_CAP := 180
 ## Plafond de référence pour lequel l'équilibrage a été fait. Sous ce plafond, chaque
 ## ennemi vaut plus (vie gagnée avec le temps, XP, dégâts) : la partie reste aussi dure
 ## et on monte de niveau aussi vite, avec moins de monde à l'écran.
@@ -132,12 +140,17 @@ var _status_timer := 0.0
 var _grid := {}
 const CELL := 2.0
 var _player: Node3D
+var pressure: Node
 
 
 func _ready() -> void:
 	add_to_group("spawner")
 	apply_quality(GameData.graphics_quality())
 	_player = get_tree().get_first_node_in_group("player")
+	pressure = Pressure.new()
+	pressure.name = "Pressure"
+	pressure.spawner = self
+	add_child(pressure)
 
 
 ## Nombre d'ennemis à l'écran selon la qualité graphique (changeable en partie).
@@ -151,9 +164,20 @@ func apply_quality(q: int) -> void:
 func _update_cap() -> void:
 	if not auto_cap:
 		return
-	var t := CAP_START + (CAP_END - CAP_START) * minf(elapsed / CAP_RAMP, 1.0)
+	var rt := run_time()
+	var t := CAP_START + (CAP_END - CAP_START) * minf(rt / CAP_RAMP, 1.0)
+	if rt > CAP_RAMP:
+		t = minf(t + CAP_LATE_GAIN * (rt - CAP_RAMP) / CAP_LATE_STEP, CAP_LATE_MAX)
 	var players := 1.0 + CAP_PER_PLAYER * (Net.player_count() - 1)
-	_cap = roundi(ENEMY_CAPS[_quality] * t * players)
+	_cap = roundi(minf(ENEMY_CAPS[_quality] * t * players, HARD_CAP))
+
+
+## Durée de la partie en secondes (horloge de main.gd ; `elapsed` est celle de la zone).
+func run_time() -> float:
+	var main := get_parent()
+	if main and main.get("elapsed") != null:
+		return maxf(float(main.get("elapsed")), elapsed)
+	return elapsed
 
 
 ## Vie gagnée avec le temps (avant les multiplicateurs de zone).
@@ -195,8 +219,8 @@ func _physics_process(delta: float) -> void:
 		_recycle_stragglers()
 	if _timer > 0.0 or not is_instance_valid(_player) or enemy_scene == null:
 		return
-	_timer = maxf(min_interval, base_interval - elapsed * 0.012) / (rate_mult * rate_scale)
-	var count := 2 + int(elapsed / 20.0)
+	_timer = maxf(min_interval, base_interval - elapsed * 0.012) / (rate_mult * rate_scale * (1.0 + 2.0 * pressure.siege))
+	var count := 2 + int(elapsed / 20.0) + int(pressure.siege * 4.0)
 	for i in count:
 		if get_tree().get_node_count_in_group("enemies") >= max_enemies:
 			break
@@ -207,6 +231,7 @@ func _physics_process(delta: float) -> void:
 ## Fait apparaître un ennemi à cet endroit (ramené dans l'arène).
 func spawn_at(pos: Vector3, kind := "") -> Node3D:
 	var enemy := enemy_scene.instantiate()
+	enemy.set_meta("born", elapsed)
 	var bonus := hp_bonus()
 	var xp_k := apply_kind(enemy, kind if kind != "" else _roll_kind())
 	enemy.eye_color = eye_color
@@ -215,6 +240,9 @@ func spawn_at(pos: Vector3, kind := "") -> Node3D:
 	enemy.max_health = (enemy.max_health + bonus * density) * hp_mult
 	enemy.move_speed *= speed_mult
 	enemy.contact_damage *= damage_mult * (1.0 + (density - 1.0) * 0.5)
+	if pressure != null:
+		enemy.max_health *= pressure.toughness
+		enemy.contact_damage *= 1.0 + (pressure.toughness - 1.0) * 0.25
 	# XP multipliée par la compensation, arrondie au hasard (1,4 = 1 ou 2, 2 en moyenne
 	# 4 fois sur 10) : le rythme des niveaux reste le même en moyenne.
 	# L'XP ne grossit plus avec le temps (seulement avec la zone) : on tue déjà de plus
@@ -233,7 +261,9 @@ func spawn_at(pos: Vector3, kind := "") -> Node3D:
 	pos.y = Terrain.height(pos.x, pos.z) + 1.0
 	add_child(enemy)
 	enemy.global_position = pos
-	enemy.died.connect(func(_e: Node3D) -> void: enemy_killed.emit(enemy.kind))
+	enemy.died.connect(func(_e: Node3D) -> void:
+		enemy_killed.emit(enemy.kind)
+		pressure.record_death(enemy))
 	enemy_spawned.emit(enemy)
 	return enemy
 

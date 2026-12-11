@@ -495,10 +495,26 @@ Options de test (après `--`, combinables) : `--map=<id>` force la première car
 (`cemetery`, `crypt`, `bastion`, `abyss`, `ossuary`, `snow`) et `--quality=<0 à 3>` force la
 qualité graphique sans toucher la sauvegarde. Exemple : `-- --stress --map=snow --quality=2`.
 
+## Pression de fin de partie
+
+`scripts/pressure.gd` (créé par le spawner, décidé par l'hôte) empêche de rester planté :
+
+- **Robustesse adaptative** : à partir de 3 min, si les ennemis meurent en moins de 3,5 s
+  (médiane des 40 derniers), leurs PV montent (x1,2 au plus toutes les 3 s), sinon ils
+  redescendent. Plafond selon le plus haut niveau : 1 + 0,4 x (niveau - 15), soit x10,6 au niveau 39.
+- **Dangers** dès 4 min de partie : pluie de cendres (cercles visant aussi la position prévue),
+  marais (flaques de poison qui durent 9 s) et effondrement (grand cercle centré), en % des PV max ;
+  de plus en plus fréquents (14 s puis 6 s). Dès 6 min, certains ennemis explosent en mourant.
+- **Siège** : rester 8 s dans un rayon de 7 m fait monter le siège (vagues plus rapides, anneaux
+  d'ennemis serrés, puis pluie de cendres continue). Il retombe dès qu'on bouge.
+- `-- --pressure-trace` affiche l'état toutes les 5 s ; le banc `--late` l'affiche aussi.
+
 ## Performances
 
-- Nombre d'ennemis en même temps selon la qualité graphique : 40 (Basse), 50 (Moyenne),
-  60 (Haute), 65 (Ultra) (`ENEMY_CAPS` dans `scripts/enemy_spawner.gd`). L'équilibrage
+- Le plafond d'ennemis grandit avec la durée de la partie : 55 % de `ENEMY_CAPS` au début,
+  130 % à 10 min, puis +50 % toutes les 10 min jusqu'à 200 % (180 ennemis au plus,
+  `HARD_CAP`). Base selon la qualité graphique : 50 (Basse), 70 (Moyenne),
+  90 (Haute), 110 (Ultra) (`ENEMY_CAPS` dans `scripts/enemy_spawner.gd`). L'équilibrage
   a été fait pour 90 : sous ce nombre, chaque ennemi compense (vie gagnée avec le temps,
   XP et dégâts au contact plus élevés), mais ceux du début restent tués d'un coup.
   Ceux semés à plus de 42 m sont replacés autour du joueur.
