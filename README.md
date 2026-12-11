@@ -505,14 +505,14 @@ qualité graphique sans toucher la sauvegarde. Exemple : `-- --stress --map=snow
 - **Dangers** dès 4 min de partie : pluie de cendres (cercles visant aussi la position prévue),
   marais (flaques de poison qui durent 9 s) et effondrement (grand cercle centré), en % des PV max ;
   de plus en plus fréquents (14 s puis 6 s). Dès 6 min, certains ennemis explosent en mourant.
-- **Siège** : rester 8 s dans un rayon de 7 m fait monter le siège (vagues plus rapides, anneaux
+- **Siège** (dès 4 min de partie) : rester 8 s dans un rayon de 7 m fait monter le siège (vagues plus rapides, anneaux
   d'ennemis serrés, puis pluie de cendres continue). Il retombe dès qu'on bouge.
 - `-- --pressure-trace` affiche l'état toutes les 5 s ; le banc `--late` l'affiche aussi.
 
 ## Performances
 
 - Le plafond d'ennemis grandit avec la durée de la partie : 55 % de `ENEMY_CAPS` au début,
-  130 % à 10 min, puis +50 % toutes les 10 min jusqu'à 200 % (180 ennemis au plus,
+  74 % à 5 min, 130 % à 10 min (montée lente au début), puis +50 % toutes les 10 min jusqu'à 200 % (180 ennemis au plus,
   `HARD_CAP`). Base selon la qualité graphique : 50 (Basse), 70 (Moyenne),
   90 (Haute), 110 (Ultra) (`ENEMY_CAPS` dans `scripts/enemy_spawner.gd`). L'équilibrage
   a été fait pour 90 : sous ce nombre, chaque ennemi compense (vie gagnée avec le temps,

@@ -14,7 +14,7 @@ const MAX_SAMPLES := 40
 ## Rayon autour du point d'ancrage pour rester en siège (mètres).
 const SIEGE_RADIUS := 7.0
 ## Pas de siège avant ce temps de partie (secondes).
-const SIEGE_START := 120.0
+const SIEGE_START := 240.0
 
 var spawner: Node
 var toughness := 1.0

@@ -189,7 +189,9 @@ func _update_cap() -> void:
 	if not auto_cap:
 		return
 	var rt := run_time()
-	var t := CAP_START + (CAP_END - CAP_START) * minf(rt / CAP_RAMP, 1.0)
+	# Montée lente au début (courbe au carré : 5 min = 74 %, 10 min = 130 %).
+	var ramp := minf(rt / CAP_RAMP, 1.0)
+	var t := CAP_START + (CAP_END - CAP_START) * ramp * ramp
 	if rt > CAP_RAMP:
 		t = minf(t + CAP_LATE_GAIN * (rt - CAP_RAMP) / CAP_LATE_STEP, CAP_LATE_MAX)
 	var players := 1.0 + CAP_PER_PLAYER * (Net.player_count() - 1)
