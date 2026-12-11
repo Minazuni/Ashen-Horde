@@ -36,7 +36,6 @@ var _check_timer := 0.0
 var _ui_timer := 0.0
 var _over := false
 var _was_dead := false
-var _allies_box: VBoxContainer
 var _down_label: Label
 var _down_bar: ProgressBar
 
@@ -91,7 +90,7 @@ func _physics_process(delta: float) -> void:
 		_down_bar.visible = false
 	_ui_timer -= delta
 	if _ui_timer <= 0.0:
-		_ui_timer = 0.25
+		_ui_timer = 0.15
 		_refresh_allies()
 
 
@@ -439,11 +438,6 @@ func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 0  # sous le HUD : les menus (niveau, pause) passent devant
 	add_child(layer)
-	_allies_box = VBoxContainer.new()
-	_allies_box.position = Vector2(26, 96)
-	_allies_box.add_theme_constant_override("separation", 2)
-	_allies_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(_allies_box)
 	_down_label = Label.new()
 	_down_label.text = "À TERRE : un allié doit rester près de toi pour te relever"
 	_down_label.add_theme_font_size_override("font_size", 26)
@@ -478,22 +472,13 @@ func _build_ui() -> void:
 
 
 func _refresh_allies() -> void:
-	var lines := []
+	# Fiches des alliés dans le HUD (en haut à gauche) : vie, niveau, relève.
+	var cards := []
 	for r in remotes.values():
 		if not is_instance_valid(r):
 			continue
 		var c := GameData.get_class_data(r.class_id)
-		var status := "À TERRE" if r.is_dead else "%d %%  ·  niv. %d" % [roundi(r.health / r.max_health * 100.0), r.level]
-		lines.append([("%s  (%s)  %s" % [r.player_name, c.name, status]), r.is_dead, r.ember])
-	while _allies_box.get_child_count() < lines.size():
-		var l := Label.new()
-		l.add_theme_font_size_override("font_size", 14)
-		l.add_theme_color_override("font_outline_color", Color.BLACK)
-		l.add_theme_constant_override("outline_size", 4)
-		_allies_box.add_child(l)
-	for i in _allies_box.get_child_count():
-		var l: Label = _allies_box.get_child(i)
-		l.visible = i < lines.size()
-		if l.visible:
-			l.text = lines[i][0]
-			l.add_theme_color_override("font_color", Color(1.0, 0.35, 0.3) if lines[i][1] else lines[i][2].lerp(Color.WHITE, 0.4))
+		cards.append({"name": r.player_name, "class": c.name.split(" ")[0], "color": r.ember,
+			"hp": r.health / maxf(r.max_health, 1.0), "level": r.level, "down": r.is_dead,
+			"revive": r.revive_progress / r.REVIVE_TIME})
+	hud.update_party(cards)
