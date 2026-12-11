@@ -2,7 +2,7 @@ extends Node3D
 ## La Taverne en 3D (plan C de scripts/tavern_layouts.gd) : le héros s'y promène et
 ## s'approche des échoppes. Près d'une échoppe, [E] ou Entrée ouvre l'écran
 ## correspondant de title.gd (signal `station_used`). La caméra suit le héros de
-## trois quarts, vers le nord ; la molette rapproche ou éloigne.
+## trois quarts, tourne librement à la souris et recule dans la cour.
 
 const Layouts := preload("res://scripts/tavern_layouts.gd")
 const CharacterModel := preload("res://scripts/character_model.gd")
@@ -14,6 +14,11 @@ const SPEED := 5.0
 const SPRINT_SPEED := 9.0
 const RADIUS := 0.35
 const PITCH := 52.0
+const MOUSE_SENSITIVITY := 0.003
+const OUTDOOR_DISTANCE := 8.0
+const ORBIT_SPEED := 18.0
+const FOLLOW_SPEED := 12.0
+const ZOOM_SPEED := 4.0
 
 ## Échoppe touchée : l'id de l'écran à ouvrir (voir title.gd, _open_station).
 signal station_used(view: String)
@@ -30,6 +35,10 @@ var _moving := false
 var _active := false
 var _yaw := 0.0
 var _pitch := deg_to_rad(PITCH)
+var _camera_yaw := 0.0
+var _camera_pitch := deg_to_rad(PITCH)
+var _camera_dist := 12.0
+var _camera_focus := Vector3.ZERO
 var _walls: Array = []
 
 
@@ -73,6 +82,8 @@ func _ready() -> void:
 	add_child(hero)
 	hero.position = L.get("spawn", Vector3.ZERO)
 	camera = Camera3D.new()
+	# Position calculée à chaque image : éviter une seconde interpolation physique.
+	camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	camera.environment = env
 	camera.fov = 50
 	camera.far = 200
@@ -81,14 +92,17 @@ func _ready() -> void:
 
 
 ## Montre ou cache la Taverne (caméra courante, traitement, saisie).
-func set_active(on: bool) -> void:
-	_active = on
+func set_active(on: bool, controls_on := true) -> void:
+	var was_visible := visible
+	_active = on and controls_on
 	visible = on
-	set_process(on)
-	set_process_unhandled_input(on)
+	set_process(_active)
+	set_process_unhandled_input(_active)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if _active else Input.MOUSE_MODE_VISIBLE
 	if on:
 		camera.make_current()
-		_place_camera(1.0)
+		if not was_visible:
+			_place_camera(0.0, true)
 		_near = -1
 		_update_prompt()
 
@@ -104,10 +118,7 @@ func set_class(c: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var cam_forward := Vector3(hero.position.x - camera.position.x, 0, hero.position.z - camera.position.z)
-	if cam_forward.length() < 0.001:
-		cam_forward = Vector3(0, 0, -1)
-	cam_forward = cam_forward.normalized()
+	var cam_forward := Vector3(-sin(_camera_yaw), 0, -cos(_camera_yaw))
 	var cam_right := Vector3(-cam_forward.z, 0, cam_forward.x)
 	var move := cam_forward * (-input.y) + cam_right * input.x
 	var speed := SPEED if not Input.is_physical_key_pressed(KEY_SHIFT) else SPRINT_SPEED
@@ -125,16 +136,18 @@ func _process(delta: float) -> void:
 			hero.play("Running_A", 0.12, 0.7)
 	else:
 		hero.play("Idle", 0.2)
-	_place_camera(1.0 - exp(-8.0 * delta))
+	_place_camera(delta)
 	_update_prompt()
 	_update_walls(delta)
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
-		_yaw -= event.relative.x * 0.005
-		_pitch -= event.relative.y * 0.005
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var sens := MOUSE_SENSITIVITY * float(GameData.data.get("mouse_sens", 1.0))
+		_yaw = wrapf(_yaw - event.screen_relative.x * sens, -PI, PI)
+		_pitch -= event.screen_relative.y * sens
 		_pitch = clampf(_pitch, deg_to_rad(30.0), deg_to_rad(75.0))
+		get_viewport().set_input_as_handled()
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_dist = maxf(_dist - 1.0, 7.0)
@@ -147,11 +160,26 @@ func _unhandled_input(event: InputEvent) -> void:
 		station_used.emit(String(_stations[_near][5]))
 
 
-func _place_camera(weight: float) -> void:
-	var dir := Vector3(sin(_yaw) * cos(_pitch), sin(_pitch), cos(_yaw) * cos(_pitch))
-	var goal := hero.position + dir * _dist + Vector3(0, 1.2, 0)
-	camera.position = camera.position.lerp(goal, weight)
-	camera.look_at(hero.position + Vector3(0, 1.2, 0))
+func _place_camera(delta: float, snap := false) -> void:
+	# La porte est en z = 0. Le recul commence à son approche et se termine dans la cour.
+	var outside := smoothstep(-1.5, 2.0, hero.position.z)
+	var distance := _dist + OUTDOOR_DISTANCE * outside
+	var focus := hero.position + Vector3(0, 1.2, 0)
+	if snap:
+		_camera_yaw = _yaw
+		_camera_pitch = _pitch
+		_camera_dist = distance
+		_camera_focus = focus
+	else:
+		var orbit_weight := 1.0 - exp(-ORBIT_SPEED * delta)
+		_camera_yaw = lerp_angle(_camera_yaw, _yaw, orbit_weight)
+		_camera_pitch = lerpf(_camera_pitch, _pitch, orbit_weight)
+		_camera_dist = lerpf(_camera_dist, distance, 1.0 - exp(-ZOOM_SPEED * delta))
+		_camera_focus = _camera_focus.lerp(focus, 1.0 - exp(-FOLLOW_SPEED * delta))
+	var dir := Vector3(sin(_camera_yaw) * cos(_camera_pitch), sin(_camera_pitch),
+			cos(_camera_yaw) * cos(_camera_pitch))
+	camera.position = _camera_focus + dir * _camera_dist
+	camera.look_at(_camera_focus)
 
 
 ## L'échoppe la plus proche dans son rayon d'usage.

@@ -27,6 +27,7 @@ var is_paused := false
 signal codex_requested
 ## Bouton « Relancer » du menu de montée de niveau.
 var _codex: Control
+var _guide: Control
 const SettingsMenu := preload("res://scripts/settings_menu.gd")
 var _settings: Control
 ## Vrai tant que le menu Paramètres est ouvert.
@@ -462,6 +463,8 @@ func toggle_pause() -> void:
 		(_pause_root.find_child("Resume", true, false) as Button).grab_focus()
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if _guide != null:
+			_guide.hide()
 
 
 ## Message temporaire en haut de l'écran (défi accompli, etc.).
@@ -531,6 +534,11 @@ func _build_pause_menu() -> void:
 	var codex := _menu_button("Bénédictions")
 	codex.pressed.connect(func(): codex_requested.emit())
 	box.add_child(codex)
+	var guide := _menu_button("Livre du survivant")
+	guide.name = "GameGuide"
+	guide.tooltip_text = "Règles, commandes et conseils de progression."
+	guide.pressed.connect(show_guide)
+	box.add_child(guide)
 	# Paramètres en pleine partie (en multijoueur, le héros reste intouchable tant
 	# que le menu pause est ouvert, voir main.gd).
 	var settings := _menu_button("Paramètres")
@@ -971,6 +979,21 @@ func update_skills(cooldowns: Array, maxes: Array) -> void:
 
 
 # ---------- grimoire des bénédictions ----------
+
+## Consulte le guide en gardant la partie en pause et revient au menu pause à la fermeture.
+func show_guide() -> void:
+	if _guide == null:
+		_guide = preload("res://scripts/game_guide.gd").new()
+		add_child(_guide)
+		_guide.closed.connect(func() -> void:
+			_guide.hide()
+			_pause_root.visible = is_paused
+			if is_paused:
+				(_pause_root.find_child("GameGuide", true, false) as Button).grab_focus())
+	_pause_root.hide()
+	_guide.setup()
+	_guide.show()
+
 
 ## Affiche toutes les améliorations, avec les rangs obtenus dans cette partie.
 func show_codex(levels: Dictionary, weapon_style: String) -> void:

@@ -41,6 +41,7 @@ var _main_view: Control
 var _class_view: Control
 var _challenge_view: Control
 var _codex_view: Control
+var _guide_view: Control
 var _mp_view: Control
 var _braises_view: Control
 var _tavern_view: Control
@@ -89,6 +90,7 @@ func _ready() -> void:
 	_class_view = _build_class_view()
 	_challenge_view = _build_challenge_view()
 	_codex_view = _build_codex_view()
+	_guide_view = _build_guide_view()
 	_tavern_view = _build_tavern_view()
 	_relic_view = _build_relic_view()
 	_contracts_view = _build_contracts_view()
@@ -160,14 +162,14 @@ func _show(view: Control) -> void:
 	if view == _tavern_view and not _in_tavern:
 		_enter_tavern()
 	if _hub:
-		_hub.set_active(_in_tavern)
-		_hub.set_process(view == _tavern_view)
-		_hub.set_process_unhandled_input(view == _tavern_view)
+		_hub.set_active(_in_tavern, view == _tavern_view)
 		if view == _tavern_view and _hub_class != GameData.selected_class:
 			_hub_class = GameData.selected_class
 			_hub.set_class(GameData.get_class_data(_hub_class))
-	for v in [_main_view, _class_view, _challenge_view, _codex_view, _tavern_view, _relic_view, _mp_view, _braises_view, _contracts_view, _gear_picker_view, _forge_view]:
+	for v in [_main_view, _class_view, _challenge_view, _codex_view, _guide_view, _tavern_view, _relic_view, _mp_view, _braises_view, _contracts_view, _gear_picker_view, _forge_view]:
 		v.visible = v == view
+	if view == _guide_view:
+		_guide_view.setup()
 	if view == _class_view:
 		# Ouvre sur la dernière classe jouée (et met son bouton en focus).
 		_inspected = ""
@@ -308,7 +310,7 @@ func _build_main_view() -> Control:
 	tag_row.add_child(rule)
 	tag_row.add_child(UI.serif_label("Survis à la nuit sans fin", 23, UI.BONE, 400, 0, true))
 	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 30)
+	spacer.custom_minimum_size = Vector2(0, 16)
 	box.add_child(spacer)
 	# Entrées à largeur fixe : elles ne s'étirent pas vers le héros.
 	var menu := VBoxContainer.new()
@@ -317,20 +319,30 @@ func _build_main_view() -> Control:
 	box.add_child(menu)
 
 	var play := UI.menu_item("Commencer")
+	play.tooltip_text = "Choisis une classe, ses compétences et son équipement avant de partir."
 	play.pressed.connect(func(): _show(_class_view))
 	menu.add_child(play)
 	var multi := UI.menu_item("Multijoueur")
+	multi.tooltip_text = "Héberge ou rejoins une expédition en coopération, jusqu'à six joueurs."
 	multi.pressed.connect(func(): _show(_mp_view))
 	menu.add_child(multi)
 	var challenges := UI.menu_item("Défis")
+	challenges.tooltip_text = "Consulte les objectifs qui débloquent les objets actifs."
 	challenges.pressed.connect(func(): _show(_challenge_view))
 	menu.add_child(challenges)
 	var tavern := UI.menu_item("Taverne")
+	tavern.tooltip_text = "Dépense tes Cendres, prépare tes objets et consulte les contrats auprès des PNJ."
 	tavern.pressed.connect(func(): _show(_tavern_view))
 	menu.add_child(tavern)
 	var codex := UI.menu_item("Bénédictions")
+	codex.tooltip_text = "Compare les améliorations de niveau, leurs raretés et leurs rangs maximum."
 	codex.pressed.connect(func(): _show(_codex_view))
 	menu.add_child(codex)
+	var guide := UI.menu_item("Livre du survivant")
+	guide.name = "GameGuide"
+	guide.tooltip_text = "Comprendre le jeu et choisir ses premières priorités de progression."
+	guide.pressed.connect(func(): _show(_guide_view))
+	menu.add_child(guide)
 	# Graphismes, attaque, volumes, souris et touches (settings_menu.gd).
 	var settings := UI.menu_item("Paramètres")
 	settings.name = "Settings"
@@ -339,6 +351,9 @@ func _build_main_view() -> Control:
 	var quit := UI.menu_item("Quitter", UI.BONE_DIM)
 	quit.pressed.connect(func(): get_tree().quit())
 	menu.add_child(quit)
+	# Garder les huit entrées au-dessus des statistiques, même en 1280 × 720.
+	for entry in menu.get_children():
+		(entry as Button).custom_minimum_size.y = 40.0
 
 	# Statistiques en colonnes, en bas à gauche.
 	var d := GameData.data
@@ -875,7 +890,7 @@ func _build_tavern_view() -> Control:
 	_tavern_prompt = UI.label("", 26, UI.GOLD)
 	_tavern_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bottom.add_child(_tavern_prompt)
-	var keys := UI.label("ZQSD : se déplacer   ·   Maj : courir   ·   clic droit : tourner la caméra   ·   molette : zoom   ·   E : parler, utiliser   ·   Échap : menu", 14, UI.BONE_DIM)
+	var keys := UI.label("ZQSD : se déplacer   ·   Maj : courir   ·   souris : caméra   ·   molette : zoom   ·   E : parler, utiliser   ·   Échap : menu", 14, UI.BONE_DIM)
 	keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bottom.add_child(keys)
 	return root
@@ -884,6 +899,7 @@ func _build_tavern_view() -> Control:
 ## Écran ouvert par chaque échoppe de la Taverne 3D.
 func _open_station(view: String) -> void:
 	var views := {"contracts": _contracts_view, "challenges": _challenge_view, "codex": _codex_view,
+			"guide": _guide_view,
 			"multiplayer": _mp_view, "class": _class_view, "forge": _forge_view,
 			"relic": _relic_view, "braises": _braises_view}
 	if views.has(view):
@@ -1462,6 +1478,7 @@ func _forge_piece_card(piece: Dictionary) -> Control:
 	if int(piece.get("level", 1)) < 5:
 		var cost := 40 * int(piece.get("level", 1))
 		var temper_btn := NpcUI.button("Tremper %d" % cost, Vector2(0, 30))
+		temper_btn.tooltip_text = "Augmente le niveau de la pièce de 1, jusqu'au niveau 5. Coûte %d Cendres." % cost
 		temper_btn.disabled = int(GameData.data.get("ashes", 0)) < cost
 		temper_btn.pressed.connect(func() -> void:
 			if GameData.forge_temper(uid):
@@ -1477,6 +1494,7 @@ func _forge_piece_card(piece: Dictionary) -> Control:
 			var target_affix: Dictionary = affixes[reforge_index]
 			if target_affix.get("id", "") != "aug_boost":
 				var reforge_btn := NpcUI.button("Retailler %d" % (reforge_index + 1), Vector2(0, 30))
+				reforge_btn.tooltip_text = "Relance la valeur de cet affixe pour 60 Cendres et 1 ressource. Le résultat peut être moins bon."
 				reforge_btn.disabled = not can_reforge
 				reforge_btn.pressed.connect(func() -> void:
 					if GameData.forge_reforge(uid, reforge_index):
@@ -1489,6 +1507,7 @@ func _forge_piece_card(piece: Dictionary) -> Control:
 				if affix.get("id", "") == "aug_boost":
 					continue
 				var reforge_btn := NpcUI.button("Retailler %d" % (i + 1), Vector2(0, 30))
+				reforge_btn.tooltip_text = "Relance sa valeur pour 60 Cendres et 1 ressource. Ensuite, seul cet affixe pourra être retaillé sur cette pièce."
 				reforge_btn.disabled = not can_reforge
 				reforge_btn.pressed.connect(func() -> void:
 					if GameData.forge_reforge(uid, i):
@@ -1497,6 +1516,7 @@ func _forge_piece_card(piece: Dictionary) -> Control:
 				buttons.add_child(reforge_btn)
 	# Récupérer (double confirmation).
 	var salvage_btn := NpcUI.button("Récupérer" if _salvage_confirm_uid != uid else "Confirmer", Vector2(0, 30))
+	salvage_btn.tooltip_text = "Détruit la pièce contre des Cendres ; un affixe majeur rend aussi une ressource. Clique une seconde fois pour confirmer."
 	salvage_btn.pressed.connect(func() -> void:
 		if _salvage_confirm_uid == uid:
 			if GameData.forge_salvage(uid):
@@ -1515,7 +1535,7 @@ func _forge_piece_card(piece: Dictionary) -> Control:
 			costs.append("Tremper : %d Cendres" % (40 * int(piece.get("level", 1))))
 		if not affixes.is_empty():
 			costs.append("Retailler : 60 Cendres + 1 ressource rare")
-		costs.append("Récupérer : récupère des ressources")
+		costs.append("Récupérer : détruit la pièce contre des Cendres ; un affixe majeur rend aussi une ressource")
 		return {"title": Gear.display_name(piece), "color": accent, "subtitle": "Niveau %d" % int(piece.get("level", 1)), "lines": lines, "footer": " ; ".join(costs)}
 	HoverCard.attach(tile, build_info)
 	return tile
@@ -1851,6 +1871,28 @@ func _refresh_braises_view() -> void:
 func _run_smoke_test() -> void:
 	await get_tree().create_timer(1.5).timeout
 	_save_screenshot("smoke_title.png")
+	var book_button := _main_view.find_child("GameGuide", true, false) as Button
+	var quit_button := book_button.get_parent().get_child(-1) as Button
+	assert(quit_button.get_global_rect().end.y < get_viewport().get_visible_rect().size.y - 78,
+			"Le menu doit rester au-dessus des statistiques")
+	book_button.pressed.emit()
+	await get_tree().create_timer(0.3).timeout
+	assert(_guide_view.visible and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE)
+	_save_screenshot("smoke_guide.png")
+	for chapter in _guide_view.CHAPTERS.size():
+		_guide_view.open_chapter(chapter)
+		await get_tree().process_frame
+	_guide_view.open_chapter(1)
+	await get_tree().create_timer(0.3).timeout
+	_save_screenshot("smoke_guide_commands.png")
+	var close_guide := InputEventKey.new()
+	close_guide.keycode = KEY_ESCAPE
+	close_guide.physical_keycode = KEY_ESCAPE
+	close_guide.pressed = true
+	Input.parse_input_event(close_guide)
+	await get_tree().create_timer(0.2).timeout
+	assert(_main_view.visible and not _guide_view.visible, "Échap doit fermer le livre vers l'accueil")
+	print("SMOKE guide chapters=%d closed=true" % _guide_view.CHAPTERS.size())
 	_show(_class_view)
 	await get_tree().create_timer(0.5).timeout
 	_save_screenshot("smoke_classes.png")
@@ -1915,6 +1957,22 @@ func _run_tavern_test() -> void:
 	_show(_tavern_view)
 	await get_tree().create_timer(1.0).timeout
 	_save_screenshot("tavern_entree.png")
+	assert(Input.mouse_mode == Input.MOUSE_MODE_CAPTURED, "La souris doit piloter la caméra sans clic droit")
+	var inside_distance: float = _hub.camera.position.distance_to(_hub._camera_focus)
+	var yaw_before: float = _hub._yaw
+	var camera_before: Vector3 = _hub.camera.position
+	var motion := InputEventMouseMotion.new()
+	motion.relative = Vector2(100, 25)
+	motion.screen_relative = motion.relative
+	Input.parse_input_event(motion)
+	await get_tree().create_timer(0.35).timeout
+	var mouse_ok: bool = absf(angle_difference(yaw_before, _hub._yaw)) > 0.1 \
+			and _hub.camera.position.distance_to(camera_before) > 0.5
+	print("TAVERN mouse_orbit=%s" % mouse_ok)
+	assert(mouse_ok, "La caméra doit tourner avec la souris seule")
+	_hub._yaw = 0.0
+	_hub._pitch = deg_to_rad(TavernHub.PITCH)
+	await get_tree().create_timer(0.5).timeout
 	var start: Vector3 = _hub.hero.position
 	Input.action_press("move_forward")
 	await get_tree().create_timer(1.2).timeout
@@ -1931,12 +1989,13 @@ func _run_tavern_test() -> void:
 	Input.action_release("move_back")
 	await get_tree().create_timer(0.2).timeout
 	print("TAVERN portal z=%.2f prompt '%s'" % [_hub.hero.position.z, _tavern_prompt.text])
-	_hub._dist = 18.0
 	await get_tree().create_timer(1.0).timeout
+	var outside_distance: float = _hub.camera.position.distance_to(_hub._camera_focus)
+	print("TAVERN camera_distance inside=%.2f outside=%.2f" % [inside_distance, outside_distance])
+	assert(outside_distance > inside_distance + 5.0, "La caméra doit reculer automatiquement dans la cour")
 	_save_screenshot("tavern_exterieur.png")
 	print("TAVERN fps=%d draw_calls=%d" % [Engine.get_frames_per_second(),
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
-	_hub._dist = 12.0
 	_hub.hero.position = Vector3(-4.6, 0, 6.6)
 	await get_tree().create_timer(0.6).timeout
 	print("TAVERN prompt '%s'" % _tavern_prompt.text)
@@ -1947,6 +2006,8 @@ func _run_tavern_test() -> void:
 	Input.parse_input_event(e)
 	await get_tree().create_timer(0.6).timeout
 	print("TAVERN forge_open=%s" % _forge_view.visible)
+	assert(_forge_view.visible and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE,
+			"La forge doit libérer le curseur")
 	_save_screenshot("tavern_forge.png")
 	# Carte au survol d'une recette mythique.
 	var grid := _forge_content.get_child(1) as GridContainer
@@ -1965,19 +2026,40 @@ func _run_tavern_test() -> void:
 	await get_tree().create_timer(0.4).timeout
 	_save_screenshot("tavern_contrats.png")
 	_show(_tavern_view)
+	assert(Input.mouse_mode == Input.MOUSE_MODE_CAPTURED, "Fermer un écran doit rendre la souris à la caméra")
 	_hub.hero.position = Vector3(6.8, 0, 4.6)
 	await get_tree().create_timer(0.6).timeout
 	print("TAVERN prompt '%s'" % _tavern_prompt.text)
 	_save_screenshot("tavern_reliquaire.png")
+	# Le pupitre ouvre le livre, puis Échap rend les commandes et la caméra au héros.
+	_hub.hero.position = Vector3(6.3, 0, -7.2)
+	await get_tree().create_timer(0.6).timeout
+	Input.parse_input_event(e)
+	await get_tree().create_timer(0.4).timeout
+	assert(_guide_view.visible and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE,
+			"Le pupitre doit ouvrir le livre et libérer le curseur")
+	_save_screenshot("tavern_guide.png")
+	var close_book := InputEventKey.new()
+	close_book.keycode = KEY_ESCAPE
+	close_book.physical_keycode = KEY_ESCAPE
+	close_book.pressed = true
+	Input.parse_input_event(close_book)
+	await get_tree().create_timer(0.3).timeout
+	assert(_tavern_view.visible and not _guide_view.visible and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED,
+			"Échap doit fermer le livre sans quitter la Taverne")
+	print("TAVERN guide closed_to_tavern=true")
 	# Un mur ne se traverse pas : pousser vers le nord depuis le comptoir.
 	_hub.hero.position = Vector3(-6.0, 0, -9.0)
 	Input.action_press("move_forward")
 	await get_tree().create_timer(1.5).timeout
 	Input.action_release("move_forward")
 	print("TAVERN wall_stop z=%.2f (mur nord en -12)" % _hub.hero.position.z)
+	assert(_hub._camera_dist < inside_distance + 0.5, "La caméra doit se rapprocher en rentrant")
 	_leave_tavern()
 	await get_tree().create_timer(0.4).timeout
 	print("TAVERN left main=%s" % _main_view.visible)
+	assert(_main_view.visible and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE,
+			"Le menu doit garder un curseur libre")
 	get_tree().quit()
 
 
@@ -1988,6 +2070,16 @@ func _save_screenshot(file_name: String) -> void:
 
 
 # ---------- grimoire des bénédictions ----------
+
+## Livre général du jeu : distinct du grimoire qui détaille les bénédictions.
+func _build_guide_view() -> Control:
+	var guide := preload("res://scripts/game_guide.gd").new()
+	_ui.add_child(guide)
+	guide.setup()
+	# Terminer l'événement de fermeture avant de recapturer la souris.
+	guide.closed.connect(func(): _show.call_deferred(_main_view))
+	return guide
+
 
 func _build_codex_view() -> Control:
 	var codex := preload("res://scripts/upgrade_codex.gd").new()

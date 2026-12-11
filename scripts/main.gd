@@ -688,6 +688,20 @@ func _run_smoke_test() -> void:
 	_hud.toggle_pause()
 	await get_tree().create_timer(0.4).timeout
 	_save_screenshot("smoke_pause.png")
+	(_hud._pause_root.find_child("GameGuide", true, false) as Button).pressed.emit()
+	await get_tree().create_timer(0.3).timeout
+	assert(_hud._guide.visible and _hud.is_paused and get_tree().paused,
+			"Le livre doit rester consultable pendant la pause")
+	_save_screenshot("smoke_guide_pause.png")
+	var close_guide := InputEventKey.new()
+	close_guide.keycode = KEY_ESCAPE
+	close_guide.physical_keycode = KEY_ESCAPE
+	close_guide.pressed = true
+	Input.parse_input_event(close_guide)
+	await get_tree().create_timer(0.2).timeout
+	assert(not _hud._guide.visible and _hud._pause_root.visible and _hud.is_paused and get_tree().paused,
+			"Fermer le livre doit revenir à la pause, sans relancer la partie")
+	print("SMOKE guide_pause closed_to_pause=true")
 	_hud.show_codex(upgrade_levels, _weapon.style)
 	await get_tree().create_timer(0.4).timeout
 	_save_screenshot("smoke_codex.png")

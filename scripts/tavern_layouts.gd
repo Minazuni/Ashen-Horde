@@ -129,7 +129,7 @@ const LAYOUTS := {
 		"stations": [
 			["tavernier", 1.6, -8.6, 2.0, "Le tavernier : contrats", "contracts"],
 			["tableau", 5.6, -9.8, 1.6, "Tableau des défis", "challenges"],
-			["codex", 6.3, -7.6, 1.6, "Codex des bénédictions", "codex"],
+			["codex", 6.3, -7.6, 1.6, "Livre du survivant : guide", "guide"],
 			["compagnons", -5.6, -3.6, 2.2, "Table des compagnons : multijoueur", "multiplayer"],
 			["heros_g", -6.0, -2.6, 2.4, "Choisir son héros", "class"],
 			["heros_d", 5.3, -2.6, 2.0, "Choisir son héros et s'équiper", "class"],
