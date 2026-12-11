@@ -139,10 +139,68 @@ func _fire(direction: Vector3) -> void:
 ## aux alliés en un seul message (avant : un message par projectile).
 func fire_volley(dirs: PackedVector3Array) -> void:
 	var origin := _origin()
+	# Lames jumelles : chaque couteau part en paire, écartée de 7°.
+	if twin_blades:
+		var paired := PackedVector3Array()
+		for d in dirs:
+			paired.append(d.rotated(Vector3.UP, deg_to_rad(7.0)))
+			paired.append(d.rotated(Vector3.UP, deg_to_rad(-7.0)))
+		dirs = paired
 	for d in dirs:
 		_spawn_projectile(origin, d, false)
 	if Net.game and not dirs.is_empty():
 		Net.game.send_fx("volley", [origin, dirs, style])
+	if boomerang and not dirs.is_empty():
+		_boomerang_return(origin, dirs)
+
+
+## Hache-boomerang : au bout de leur course, les haches repartent vers le Gardien.
+func _boomerang_return(origin: Vector3, dirs: PackedVector3Array) -> void:
+	var cfg: Dictionary = STYLES.get(style, STYLES.orb)
+	var dist := minf(attack_range, float(cfg.speed) * BASE_LIFETIME) * 0.8
+	var ends := PackedVector3Array()
+	for d in dirs:
+		ends.append(origin + d * dist)
+	await get_tree().create_timer(dist / float(cfg.speed), false).timeout
+	if not is_inside_tree():
+		return
+	var target: Vector3 = get_parent().global_position + Vector3.UP * 1.0
+	var system := get_tree().get_first_node_in_group("projectile_system")
+	if system == null:
+		return
+	for e in ends:
+		var back := target - e
+		var length := back.length()
+		if length < 0.5:
+			continue
+		var d := back / length
+		system.spawn(e, d, _look_for(system, cfg), cfg.speed, hit_damage(), pierce,
+			cfg.get("knockback", BASE_KNOCKBACK) * knockback_mult, 0.0, cfg.get("spin", 0.0),
+			false, length / float(cfg.speed), last_hit_crit, element, false)
+		if Net.game:
+			Net.game.send_fx("volley", [e, PackedVector3Array([d]), style])
+
+
+## Phylactère : une âme qui tue a 25 % de chances d'en relâcher une nouvelle.
+func on_projectile_kill(pos: Vector3) -> void:
+	if not phylactery or randf() >= 0.25:
+		return
+	var best: Node3D = null
+	var best_d := attack_range * attack_range
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.health <= 0.0:
+			continue
+		var dd: float = (e.global_position - pos).length_squared()
+		if dd < best_d and dd > 0.25:
+			best_d = dd
+			best = e
+	if best == null:
+		return
+	var origin := pos + Vector3.UP * 0.8
+	var d := (best.global_position + Vector3.UP * 0.7 - origin).normalized()
+	_spawn_projectile(origin, d, false)
+	if Net.game:
+		Net.game.send_fx("volley", [origin, PackedVector3Array([d]), style])
 
 
 ## Tir d'un allié rejoué chez soi : même image, aucun dégât.
@@ -240,6 +298,7 @@ func _swing_at(dir: Vector3) -> void:
 	_timer = fire_interval / (fire_rate_multiplier * skill_rate_mult * cast_rate_mult)
 	var arc := minf(deg_to_rad(SWORD_ARC.get(style, 150.0) + 45.0 * (projectile_count - 1)), TAU)
 	var cos_half := cos(arc * 0.5)
+	var hit_count := 0
 	for enemy in get_tree().get_nodes_in_group("enemies"):
 		var d: Vector3 = enemy.global_position - origin
 		d.y = 0.0
@@ -250,13 +309,39 @@ func _swing_at(dir: Vector3) -> void:
 		if arc < TAU - 0.01 and n.dot(dir) < cos_half:
 			continue
 		enemy.take_damage(hit_damage(), n * (14.0 if style == "greatsword" else 9.0) * knockback_mult, element)
+		hit_count += 1
+	# Espadon de la soif : un coup qui touche 5 ennemis rend 3 % des PV max.
+	if thirst and hit_count >= 5:
+		var player: Node = get_parent()
+		player.heal(player.max_health * 0.03)
 	_slash_fx(origin, dir, reach, arc)
+	# Lame de braise : chaque 3e coup projette une onde tranchante de 8 m.
+	if ember_blade and _swing % 3 == 2:
+		_ember_wave(origin, dir)
 	if Net.game:
 		Net.game.send_fx("slash", [origin, dir, reach, arc])
 	Sound.play("swing", 0.0, 0.75 if style == "greatsword" else 1.0)
 	var anims: Array = GREATSWORD_ANIMS if style == "greatsword" else SWORD_ANIMS
 	_gesture({"anim": anims[_swing % anims.size()], "anim_speed": 2.2 if style == "greatsword" else 2.6})
 	_swing += 1
+
+
+## Onde de la Lame de braise : touche tout ce qui est dans un couloir de 8 m × 2,4 m.
+func _ember_wave(origin: Vector3, dir: Vector3) -> void:
+	const LENGTH := 8.0
+	const HALF_WIDTH := 1.2
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		var d: Vector3 = enemy.global_position - origin
+		d.y = 0.0
+		var along := d.dot(dir)
+		if along < 0.0 or along > LENGTH + _radius_of(enemy):
+			continue
+		if (d - dir * along).length() > HALF_WIDTH + _radius_of(enemy):
+			continue
+		enemy.take_damage(hit_damage() * 0.8, dir * 6.0 * knockback_mult, "fire")
+	_slash_fx(origin, dir, LENGTH, deg_to_rad(20.0))
+	if Net.game:
+		Net.game.send_fx("slash", [origin, dir, LENGTH, deg_to_rad(20.0)])
 
 
 ## Demi-largeur d'un ennemi : on touche les gros gardiens dès qu'on frappe leur bord.

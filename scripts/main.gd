@@ -111,7 +111,7 @@ func _ready() -> void:
 	var legendary_ids: Array[String] = []
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--legendary="):
-			legendary_ids.append(arg.substr(11))
+			legendary_ids.append(arg.substr(12))
 	for lid in legendary_ids:
 		for entry in Legendaries.LIST:
 			if entry.id == lid and str(entry.cls) != "":
@@ -947,11 +947,15 @@ func _smoke_test_zones() -> void:
 	var hp_before_heal: float = _player.health
 	Legendaries.apply("soul_lantern", self)
 	_player.health_regen = 0.0
+	# Invulnérable pendant la mesure : un coup reçu masquerait le soin de la lanterne.
+	var saved_invuln: float = _player._invulnerable_time
+	_player._invulnerable_time = 5.0
 	var lantern_gem: Node3D = preload("res://scenes/xp_gem.tscn").instantiate()
 	lantern_gem.position = _player.global_position
 	add_child(lantern_gem)
 	await get_tree().create_timer(0.6).timeout
 	legendary_ok = legendary_ok and _player.health > hp_before_heal
+	_player._invulnerable_time = saved_invuln
 	var enemy_for_pool = _spawner.spawn_at(_player.global_position + Vector3.FORWARD * 3.0)
 	if is_instance_valid(enemy_for_pool):
 		GroundFire.get_for(self).add(enemy_for_pool.global_position, 1.0, 1.0, 1.0, "fire", false)

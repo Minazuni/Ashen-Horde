@@ -19,7 +19,7 @@ signal disconnected(reason: String)
 ## Version du protocole réseau. À incrémenter dès qu'une RPC, le format d'un snapshot ou
 ## une table de contenu partagée (classes, améliorations, ennemis, cartes, événements…)
 ## change : l'hôte refuse les joueurs d'une autre version.
-const NET_VERSION := 4
+const NET_VERSION := 5
 const DEFAULT_PORT := 24680
 const MAX_PLAYERS := 6
 const GAME_SCENE := "res://scenes/main.tscn"

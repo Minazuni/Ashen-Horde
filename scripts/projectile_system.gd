@@ -57,6 +57,8 @@ var _crit := PackedByteArray()
 var _magma := PackedByteArray()
 ## Fusion Tempête d'acier : rang (-1 = inactive).
 static var steel_storm_rank := -1
+## Phylactère : appelé avec la position quand un projectile tue (arme du joueur local).
+var on_kill := Callable()
 ## Ennemis déjà touchés (projectiles perforants seulement), et cible du guidage.
 var _hits: Array = []
 var _targets: Array = []
@@ -330,6 +332,8 @@ func _collide(i: int, pos: Vector3) -> bool:
 			continue
 		if _cosmetic[i] == 0:
 			e.take_damage(_damage[i], _dir[i] * _knock[i], Elements.element_from_code(int(_elem[i])), _crit[i] == 1)
+			if on_kill.is_valid() and e.health <= 0.0:
+				on_kill.call(pos)
 		if _pierce[i] <= 0:
 			_maybe_spawn_magma(i)
 			return true

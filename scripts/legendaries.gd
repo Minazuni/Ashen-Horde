@@ -49,10 +49,14 @@ static func apply(id: String, main: Node) -> void:
 			main._weapon.boomerang = true
 		"twin_blades":
 			main._weapon.twin_blades = true
+			main._weapon.damage *= 0.8
 		"thirst_greatsword":
 			main._weapon.thirst = true
 		"phylactery":
 			main._weapon.phylactery = true
+			var sys: Node = main.get_tree().get_first_node_in_group("projectile_system")
+			if sys:
+				sys.on_kill = main._weapon.on_projectile_kill
 		"hanged_boots":
 			main._player.hanged_boots = true
 		"perjury_ring":
